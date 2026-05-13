@@ -70,7 +70,7 @@ body {
 
 .tabs-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   margin: 14px 0 8px;
 }
@@ -89,6 +89,21 @@ body {
   background: #eef2ff;
   border-color: #818cf8;
   color: #3730a3;
+}
+
+.add-tab-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.mvp-add-card .card-meta {
+  margin-bottom: 4px;
+}
+
+.mvp-add-card .card-label:first-of-type {
+  margin-top: 0;
 }
 
 .stats-grid {

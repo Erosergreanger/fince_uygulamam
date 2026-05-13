@@ -278,6 +278,7 @@ function WordDetailPageView({ card, backLabel, onClose, onDeckChipClick }: WordD
 }
 
 const STORAGE_KEY = "flashcard-mvp-v2";
+const USER_DECKS_STORAGE_KEY = "flashcard-user-decks-v1";
 const DAY = 24 * 60 * 60 * 1000;
 
 const seedCards: Omit<Card, "progress" | "weakModes">[] = [
@@ -329,6 +330,22 @@ const seedCards: Omit<Card, "progress" | "weakModes">[] = [
   { id: "numbers-9", front: "dokuz", back: "yhdeksän", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
   { id: "numbers-10", front: "on", back: "kymmenen", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
 ];
+
+const SEED_CATEGORY_SET = new Set(seedCards.map((s) => s.category));
+
+function parseUserDeckNamesFromStorage(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const t = item.trim();
+    if (t === "" || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+  }
+  return out;
+}
 
 function isValidCard(value: unknown): value is Card {
   if (!value || typeof value !== "object") return false;
@@ -1110,13 +1127,21 @@ export default function Home() {
   const [newFront, setNewFront] = useState("");
   const [newBack, setNewBack] = useState("");
   const [newCategory, setNewCategory] = useState("");
+  const [newUserDeckName, setNewUserDeckName] = useState("");
+  const [userDeckNames, setUserDeckNames] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const writingInputRef = useRef<HTMLInputElement | null>(null);
   const activeMode: ReviewMode = activeTab === "writing" ? "writing" : "flashcard";
 
   const categories = useMemo(() => {
-    return Array.from(new Set(cards.map((card) => card.category))).sort((a, b) => a.localeCompare(b, "tr"));
-  }, [cards]);
+    const merged = new Set<string>([...cards.map((c) => c.category), ...userDeckNames]);
+    return Array.from(merged).sort((a, b) => a.localeCompare(b, "tr"));
+  }, [cards, userDeckNames]);
+
+  const categorySuggestions = useMemo(() => {
+    const merged = new Set<string>([...SEED_CATEGORY_SET, ...userDeckNames]);
+    return Array.from(merged).sort((a, b) => a.localeCompare(b, "tr"));
+  }, [userDeckNames]);
 
   const detailWordCard = useMemo(() => {
     if (!selectedWordCard) return null;
@@ -1148,16 +1173,6 @@ export default function Home() {
   }, [activeTab, wordbookView]);
 
   useEffect(() => {
-    if (activeTab === "add") {
-      setDeckSearchQuery("");
-      setDeckFilters(INITIAL_DECK_FILTERS);
-      setDeckFilterPanelOpen(false);
-      setActiveDeckView(null);
-      setActiveTab("words");
-    }
-  }, [activeTab]);
-
-  useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (!saved) {
@@ -1185,6 +1200,15 @@ export default function Home() {
       setCards(initial);
       setCurrentIndex(pickNextCardIndex(initial, [], 0, "all", "flashcard", { type: "normal" }));
     } finally {
+      try {
+        const uds = localStorage.getItem(USER_DECKS_STORAGE_KEY);
+        if (uds) {
+          const udParsed = JSON.parse(uds) as unknown;
+          setUserDeckNames(parseUserDeckNamesFromStorage(udParsed));
+        }
+      } catch {
+        /* ignore */
+      }
       setHydrated(true);
     }
   }, []);
@@ -1193,6 +1217,15 @@ export default function Home() {
     if (!hydrated || cards.length === 0) return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
   }, [cards, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(USER_DECKS_STORAGE_KEY, JSON.stringify(userDeckNames));
+    } catch {
+      /* ignore */
+    }
+  }, [hydrated, userDeckNames]);
 
   const mixedStudyActive =
     mixedStudy != null && (mixedStudy.phase === "flashcard" || mixedStudy.phase === "writing");
@@ -1939,14 +1972,25 @@ export default function Home() {
     }
   }
 
+  function handleAddDeck() {
+    const name = newUserDeckName.trim();
+    if (!name) return;
+    setUserDeckNames((prev) => (prev.includes(name) ? prev : [...prev, name]));
+    setNewUserDeckName("");
+  }
+
   function handleAddWord() {
     if (!newFront.trim() || !newBack.trim() || !newCategory.trim()) return;
     const now = Date.now();
+    const cat = newCategory.trim();
+    if (!SEED_CATEGORY_SET.has(cat)) {
+      setUserDeckNames((prev) => (prev.includes(cat) ? prev : [...prev, cat]));
+    }
     const newCard: Card = {
-      id: `custom-${now}`,
+      id: `custom-${now}-${Math.random().toString(36).slice(2, 9)}`,
       front: newFront.trim(),
       back: newBack.trim(),
-      category: newCategory.trim(),
+      category: cat,
       progress: {
         flashcard: createInitialProgress(now),
         writing: createInitialProgress(now),
@@ -2158,6 +2202,27 @@ export default function Home() {
       setWordbookView("home");
       setActiveTab("wordbook");
     }
+  }
+
+  function openAddTab() {
+    setTestSession(null);
+    setMixedStudy(null);
+    clearWritingSessionState();
+    clearFlashcardSessionState();
+    setSelectedWordCard(null);
+    setIsAnswerVisible(false);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setPendingWritingReview(null);
+    setIsWritingChecked(false);
+    setStudyScope({ type: "normal" });
+    setWordbookStudyMenuId(null);
+    setActiveDeckView(null);
+    setDeckSearchQuery("");
+    setDeckFilters(INITIAL_DECK_FILTERS);
+    setDeckFilterPanelOpen(false);
+    setStudyMenuOpen(false);
+    setActiveTab("add");
   }
 
   const deckDetailCards = useMemo(() => {
@@ -2717,6 +2782,13 @@ export default function Home() {
             onClick={() => switchTab("words")}
           >
             Kelimeler
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === "add" ? "tab-btn-active" : ""}`}
+            onClick={openAddTab}
+          >
+            Ekle
           </button>
           <button
             type="button"
@@ -3854,56 +3926,95 @@ export default function Home() {
         )}
 
         {activeTab === "add" && (
-          <article className="mvp-card">
-            <div className="card-meta">
-              <span>Kelime Ekle</span>
-              <span>Yeni kart hem Flashcard hem Yazma Pratiği için kullanılacak</span>
-            </div>
+          <div className="add-tab-page">
+            <article className="mvp-card mvp-add-card">
+              <div className="card-meta">
+                <span>Deste Ekle</span>
+                <span>Boş bir kullanıcı destesi eklenir; aşağıdan kelime ekleyerek doldurabilirsin.</span>
+              </div>
 
-            <label className="card-label" htmlFor="new-front">
-              Türkçe anlam
-            </label>
-            <input
-              id="new-front"
-              className="text-input"
-              value={newFront}
-              onChange={(event) => setNewFront(event.target.value)}
-              placeholder="Örn: randevu"
-            />
+              <label className="card-label" htmlFor="new-user-deck">
+                Yeni deste adı
+              </label>
+              <input
+                id="new-user-deck"
+                className="text-input"
+                value={newUserDeckName}
+                onChange={(event) => setNewUserDeckName(event.target.value)}
+                placeholder="Örn: İş"
+                autoComplete="off"
+              />
 
-            <label className="card-label" htmlFor="new-back">
-              Fince cevap
-            </label>
-            <input
-              id="new-back"
-              className="text-input"
-              value={newBack}
-              onChange={(event) => setNewBack(event.target.value)}
-              placeholder="Örn: ajanvaraus"
-            />
+              <div className="action-row">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleAddDeck}
+                  disabled={!newUserDeckName.trim()}
+                >
+                  Deste Oluştur
+                </button>
+              </div>
+            </article>
 
-            <label className="card-label" htmlFor="new-category">
-              Kategori / deste adı
-            </label>
-            <input
-              id="new-category"
-              className="text-input"
-              value={newCategory}
-              onChange={(event) => setNewCategory(event.target.value)}
-              placeholder="Örn: Sağlık"
-            />
+            <article className="mvp-card mvp-add-card">
+              <div className="card-meta">
+                <span>Kelime Ekle</span>
+                <span>Yeni kart hem Flashcard hem Yazma Pratiği için kullanılacak</span>
+              </div>
 
-            <div className="action-row">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleAddWord}
-                disabled={!newFront.trim() || !newBack.trim() || !newCategory.trim()}
-              >
-                Kelimeyi Kaydet
-              </button>
-            </div>
-          </article>
+              <label className="card-label" htmlFor="new-front">
+                Türkçe anlam
+              </label>
+              <input
+                id="new-front"
+                className="text-input"
+                value={newFront}
+                onChange={(event) => setNewFront(event.target.value)}
+                placeholder="Örn: randevu"
+              />
+
+              <label className="card-label" htmlFor="new-back">
+                Fince cevap
+              </label>
+              <input
+                id="new-back"
+                className="text-input"
+                value={newBack}
+                onChange={(event) => setNewBack(event.target.value)}
+                placeholder="Örn: ajanvaraus"
+              />
+
+              <label className="card-label" htmlFor="new-category">
+                Kategori / deste adı
+              </label>
+              <input
+                id="new-category"
+                className="text-input"
+                value={newCategory}
+                onChange={(event) => setNewCategory(event.target.value)}
+                placeholder="Örn: Sağlık veya kendi desten"
+                list="add-category-suggestions"
+                autoComplete="off"
+              />
+              <datalist id="add-category-suggestions">
+                {categorySuggestions.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+
+              <div className="action-row">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleAddWord}
+                  disabled={!newFront.trim() || !newBack.trim() || !newCategory.trim()}
+                >
+                  Kelimeyi Kaydet
+                </button>
+              </div>
+            </article>
+          </div>
         )}
 
         <div className="footer-row">

@@ -2960,8 +2960,8 @@ export default function Home() {
                       role="dialog"
                       aria-label="Kelime filtreleri"
                     >
-                      <div className="deck-detail-filter-section">
-                        <div className="deck-detail-filter-section-title">Seviye</div>
+                      <div className="deck-detail-filter-group">
+                        <div className="deck-detail-filter-title">Seviye</div>
                         <div className="deck-detail-filter-options">
                           {DECK_DETAIL_CEFR_FILTERS.map((v) => (
                             <button
@@ -2992,8 +2992,8 @@ export default function Home() {
                           </button>
                         </div>
                       </div>
-                      <div className="deck-detail-filter-section">
-                        <div className="deck-detail-filter-section-title">Kelime türü</div>
+                      <div className="deck-detail-filter-group">
+                        <div className="deck-detail-filter-title">Kelime türü</div>
                         <div className="deck-detail-filter-options">
                           {DECK_DETAIL_WORD_TYPE_FILTERS.map((v) => (
                             <button
@@ -3024,8 +3024,8 @@ export default function Home() {
                           </button>
                         </div>
                       </div>
-                      <div className="deck-detail-filter-section">
-                        <div className="deck-detail-filter-section-title">Çalışma durumu</div>
+                      <div className="deck-detail-filter-group">
+                        <div className="deck-detail-filter-title">Çalışma durumu</div>
                         <div className="deck-detail-filter-options">
                           <button
                             type="button"
@@ -3068,8 +3068,8 @@ export default function Home() {
                           </button>
                         </div>
                       </div>
-                      <div className="deck-detail-filter-section">
-                        <div className="deck-detail-filter-section-title">Mod</div>
+                      <div className="deck-detail-filter-group">
+                        <div className="deck-detail-filter-title">Mod</div>
                         <div className="deck-detail-filter-options">
                           <button
                             type="button"

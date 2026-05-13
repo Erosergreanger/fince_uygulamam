@@ -683,6 +683,10 @@ type WordbookStudyMenuProps = {
   disabled?: boolean;
   flashcardDisabled?: boolean;
   writingDisabled?: boolean;
+  allowFlashcard?: boolean;
+  allowWriting?: boolean;
+  /** Tetikleyicide görünen metin (örn. "Çalış", "Flashcard çalış"); ▾/▴ eklenir */
+  triggerLabel?: string;
   onFlashcard: () => void;
   onWriting: () => void;
 };
@@ -694,11 +698,19 @@ function WordbookStudyMenu({
   disabled = false,
   flashcardDisabled = false,
   writingDisabled = false,
+  allowFlashcard = true,
+  allowWriting = true,
+  triggerLabel,
   onFlashcard,
   onWriting,
 }: WordbookStudyMenuProps) {
-  const menuLocked = disabled || (flashcardDisabled && writingDisabled);
+  const showFc = allowFlashcard;
+  const showWr = allowWriting;
+  const fcOk = showFc && !flashcardDisabled;
+  const wrOk = showWr && !writingDisabled;
+  const menuLocked = disabled || (!fcOk && !wrOk);
   const open = !menuLocked && openMenuId === menuId;
+  const baseLabel = triggerLabel ?? "Çalış";
   return (
     <div className="wordbook-study-menu-wrap" onClick={(e) => e.stopPropagation()}>
       <button
@@ -712,37 +724,41 @@ function WordbookStudyMenu({
           onOpenChange(open ? null : menuId);
         }}
       >
-        {open ? "Çalış ▴" : "Çalış ▾"}
+        {open ? `${baseLabel} ▴` : `${baseLabel} ▾`}
       </button>
-      {open && (
+      {open && (showFc || showWr) && (
         <div className="wordbook-study-menu-panel" role="menu" aria-label="Çalışma seçenekleri">
           <div className="wordbook-study-menu">
-            <button
-              type="button"
-              className="wordbook-study-menu-item"
-              role="menuitem"
-              disabled={flashcardDisabled}
-              onClick={() => {
-                if (flashcardDisabled) return;
-                onOpenChange(null);
-                onFlashcard();
-              }}
-            >
-              Flashcard ile çalış
-            </button>
-            <button
-              type="button"
-              className="wordbook-study-menu-item"
-              role="menuitem"
-              disabled={writingDisabled}
-              onClick={() => {
-                if (writingDisabled) return;
-                onOpenChange(null);
-                onWriting();
-              }}
-            >
-              Yazarak çalış
-            </button>
+            {showFc ? (
+              <button
+                type="button"
+                className="wordbook-study-menu-item"
+                role="menuitem"
+                disabled={flashcardDisabled}
+                onClick={() => {
+                  if (flashcardDisabled) return;
+                  onOpenChange(null);
+                  onFlashcard();
+                }}
+              >
+                Flashcard ile çalış
+              </button>
+            ) : null}
+            {showWr ? (
+              <button
+                type="button"
+                className="wordbook-study-menu-item"
+                role="menuitem"
+                disabled={writingDisabled}
+                onClick={() => {
+                  if (writingDisabled) return;
+                  onOpenChange(null);
+                  onWriting();
+                }}
+              >
+                Yazarak çalış
+              </button>
+            ) : null}
           </div>
         </div>
       )}
@@ -2879,70 +2895,44 @@ export default function Home() {
               </p>
             </header>
             <div className="wordbook-home deck-grid">
-            <div className="deck-card wordbook-card wordbook-summary-card">
-              <button type="button" className="wordbook-card-nav" onClick={() => setWordbookView("due")}>
-                <div className="wordbook-card-header">
-                  <h2 className="deck-card-title wordbook-card-title">Bugün Tekrar Edilecekler</h2>
-                  <span className="wordbook-card-count">{wordbookDueUniqueCount}</span>
-                </div>
-                <p className="deck-card-meta wordbook-card-desc">Tekrar zamanı gelen kelimeler.</p>
-                <p className="wordbook-card-due-split">
-                  Flashcard: {wordbookDueFlashcardCards.length} · Yazma: {wordbookDueWritingCards.length}
-                </p>
-              </button>
-              <div className="wordbook-card-study-row">
-                <WordbookStudyMenu
-                  menuId="summary-due"
-                  openMenuId={wordbookStudyMenuId}
-                  onOpenChange={setWordbookStudyMenuId}
-                  disabled={wordbookDueFlashcardCards.length === 0 && wordbookDueWritingCards.length === 0}
-                  flashcardDisabled={wordbookDueFlashcardCards.length === 0}
-                  writingDisabled={wordbookDueWritingCards.length === 0}
-                  onFlashcard={() => startWordbookStudy("wordbook-due", "flashcard")}
-                  onWriting={() => startWordbookStudy("wordbook-due", "writing")}
-                />
+            <button
+              type="button"
+              className="deck-card deck-card-clickable wordbook-card"
+              onClick={() => setWordbookView("due")}
+            >
+              <div className="wordbook-card-header">
+                <h2 className="deck-card-title wordbook-card-title">Bugün Tekrar Edilecekler</h2>
+                <span className="wordbook-card-count">{wordbookDueUniqueCount}</span>
               </div>
-            </div>
-            <div className="deck-card wordbook-card wordbook-summary-card">
-              <button type="button" className="wordbook-card-nav" onClick={() => setWordbookView("today")}>
-                <div className="wordbook-card-header">
-                  <h2 className="deck-card-title wordbook-card-title">Bugün Çalışılan Kelimeler</h2>
-                  <span className="wordbook-card-count">{wordbookTodayCards.length}</span>
-                </div>
-                <p className="deck-card-meta wordbook-card-desc">Bugün pratik yaptığın kelimeler.</p>
-              </button>
-              <div className="wordbook-card-study-row">
-                <WordbookStudyMenu
-                  menuId="summary-today"
-                  openMenuId={wordbookStudyMenuId}
-                  onOpenChange={setWordbookStudyMenuId}
-                  disabled={wordbookTodayCards.length === 0}
-                  onFlashcard={() => startWordbookStudy("wordbook-today", "flashcard")}
-                  onWriting={() => startWordbookStudy("wordbook-today", "writing")}
-                />
+              <p className="deck-card-meta wordbook-card-desc">Tekrar zamanı gelen kelimeler.</p>
+              <p className="wordbook-card-due-split">
+                Flashcard: {wordbookDueFlashcardCards.length} · Yazma: {wordbookDueWritingCards.length}
+              </p>
+            </button>
+            <button
+              type="button"
+              className="deck-card deck-card-clickable wordbook-card"
+              onClick={() => setWordbookView("today")}
+            >
+              <div className="wordbook-card-header">
+                <h2 className="deck-card-title wordbook-card-title">Bugün Çalışılan Kelimeler</h2>
+                <span className="wordbook-card-count">{wordbookTodayCards.length}</span>
               </div>
-            </div>
-            <div className="deck-card wordbook-card wordbook-summary-card">
-              <button type="button" className="wordbook-card-nav" onClick={() => setWordbookView("all")}>
-                <div className="wordbook-card-header">
-                  <h2 className="deck-card-title wordbook-card-title">Tüm Çalışılan Kelimeler</h2>
-                  <span className="wordbook-card-count">{wordbookAllStudiedCards.length}</span>
-                </div>
-                <p className="deck-card-meta wordbook-card-desc">
-                  Daha önce en az bir kez çalıştığın tüm kelimeler.
-                </p>
-              </button>
-              <div className="wordbook-card-study-row">
-                <WordbookStudyMenu
-                  menuId="summary-all"
-                  openMenuId={wordbookStudyMenuId}
-                  onOpenChange={setWordbookStudyMenuId}
-                  disabled={wordbookAllStudiedCards.length === 0}
-                  onFlashcard={() => startWordbookStudy("wordbook-all", "flashcard")}
-                  onWriting={() => startWordbookStudy("wordbook-all", "writing")}
-                />
+              <p className="deck-card-meta wordbook-card-desc">Bugün pratik yaptığın kelimeler.</p>
+            </button>
+            <button
+              type="button"
+              className="deck-card deck-card-clickable wordbook-card"
+              onClick={() => setWordbookView("all")}
+            >
+              <div className="wordbook-card-header">
+                <h2 className="deck-card-title wordbook-card-title">Tüm Çalışılan Kelimeler</h2>
+                <span className="wordbook-card-count">{wordbookAllStudiedCards.length}</span>
               </div>
-            </div>
+              <p className="deck-card-meta wordbook-card-desc">
+                Daha önce en az bir kez çalıştığın tüm kelimeler.
+              </p>
+            </button>
           </div>
           </div>
         )}
@@ -2953,20 +2943,48 @@ export default function Home() {
               <button type="button" className="btn btn-ghost wordbook-list-back" onClick={() => setWordbookView("home")}>
                 ← Kelime Defteri
               </button>
-              <h2 className="wordbook-list-title">
-                {wordbookView === "due"
-                  ? "Bugün Tekrar Edilecekler"
-                  : wordbookView === "today"
-                    ? "Bugün Çalışılan Kelimeler"
-                    : "Tüm Çalışılan Kelimeler"}
-              </h2>
-              <p className="wordbook-list-subtitle">
-                {wordbookView === "due"
-                  ? "Tekrar zamanı gelen flashcard ve yazma pratiği kelimeleri."
-                  : wordbookView === "today"
-                    ? "Bugün pratik yaptığın kelimeler."
-                    : "Daha önce en az bir kez çalıştığın tüm kelimeler."}
-              </p>
+              <div className="wordbook-view-header">
+                <div className="wordbook-view-header-top">
+                  <div className="wordbook-view-header-main">
+                    <h2 className="wordbook-list-title">
+                      {wordbookView === "due"
+                        ? "Bugün Tekrar Edilecekler"
+                        : wordbookView === "today"
+                          ? "Bugün Çalışılan Kelimeler"
+                          : "Tüm Çalışılan Kelimeler"}
+                    </h2>
+                  </div>
+                  {(wordbookView === "today" || wordbookView === "all") && wordbookActiveList.length > 0 ? (
+                    <div className="wordbook-view-header-actions">
+                      <WordbookStudyMenu
+                        menuId={wordbookView === "today" ? "list-today" : "list-all"}
+                        openMenuId={wordbookStudyMenuId}
+                        onOpenChange={setWordbookStudyMenuId}
+                        triggerLabel="Çalış"
+                        onFlashcard={() =>
+                          startWordbookStudy(
+                            wordbookView === "today" ? "wordbook-today" : "wordbook-all",
+                            "flashcard",
+                          )
+                        }
+                        onWriting={() =>
+                          startWordbookStudy(
+                            wordbookView === "today" ? "wordbook-today" : "wordbook-all",
+                            "writing",
+                          )
+                        }
+                      />
+                    </div>
+                  ) : null}
+                </div>
+                <p className="wordbook-list-subtitle">
+                  {wordbookView === "due"
+                    ? "Tekrar zamanı gelen flashcard ve yazma pratiği kelimeleri."
+                    : wordbookView === "today"
+                      ? "Bugün pratik yaptığın kelimeler."
+                      : "Daha önce en az bir kez çalıştığın tüm kelimeler."}
+                </p>
+              </div>
             </div>
             {wordbookView !== "due" && (
               <div className="wordbook-search-row">
@@ -3020,9 +3038,25 @@ export default function Home() {
                     ) && (
                       <>
                         <section className="wordbook-subsection wordbook-due-mode-section mvp-card">
-                          <div className="wordbook-due-mode-header">
-                            <h3 className="wordbook-due-mode-title">Flashcard Tekrarları</h3>
-                            <p className="wordbook-due-mode-count">{filteredDueFlashcardCards.length} kelime</p>
+                          <div className="wordbook-due-mode-header wordbook-subsection-header">
+                            <div className="wordbook-due-mode-header-text">
+                              <h3 className="wordbook-due-mode-title">Flashcard Tekrarları</h3>
+                              <p className="wordbook-due-mode-count">{filteredDueFlashcardCards.length} kelime</p>
+                            </div>
+                            {wordbookDueFlashcardCards.length > 0 ? (
+                              <div className="wordbook-subsection-header-actions">
+                                <WordbookStudyMenu
+                                  menuId="due-section-flash"
+                                  openMenuId={wordbookStudyMenuId}
+                                  onOpenChange={setWordbookStudyMenuId}
+                                  allowWriting={false}
+                                  triggerLabel="Flashcard çalış"
+                                  flashcardDisabled={filteredDueFlashcardCards.length === 0}
+                                  onFlashcard={() => startWordbookStudy("wordbook-due", "flashcard")}
+                                  onWriting={() => startWordbookStudy("wordbook-due", "writing")}
+                                />
+                              </div>
+                            ) : null}
                           </div>
                           {wordbookDueFlashcardCards.length === 0 ? (
                             <div className="wordbook-empty wordbook-empty-panel" role="status">
@@ -3030,17 +3064,6 @@ export default function Home() {
                             </div>
                           ) : (
                             <>
-                              <div className="wordbook-due-mode-action">
-                                <WordbookStudyMenu
-                                  menuId="due-section-flash"
-                                  openMenuId={wordbookStudyMenuId}
-                                  onOpenChange={setWordbookStudyMenuId}
-                                  flashcardDisabled={filteredDueFlashcardCards.length === 0}
-                                  writingDisabled={filteredDueWritingCards.length === 0}
-                                  onFlashcard={() => startWordbookStudy("wordbook-due", "flashcard")}
-                                  onWriting={() => startWordbookStudy("wordbook-due", "writing")}
-                                />
-                              </div>
                               {normalizeSearchValue(wordbookSearchQuery) &&
                               filteredDueFlashcardCards.length === 0 ? (
                                 <div className="wordbook-search-empty wordbook-search-empty-panel" role="status">
@@ -3054,13 +3077,15 @@ export default function Home() {
                                     return (
                                       <li key={card.id} className="wordbook-list-item">
                                         {showGroup && (
-                                          <div className="wordbook-group-head wordbook-group-head-row">
+                                          <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
                                             <span className="wordbook-group-title">{card.category}</span>
-                                            <div className="wordbook-group-actions">
+                                            <div className="wordbook-group-actions wordbook-category-actions">
                                               <WordbookStudyMenu
                                                 menuId={`due-fl-${card.category}`}
                                                 openMenuId={wordbookStudyMenuId}
                                                 onOpenChange={setWordbookStudyMenuId}
+                                                allowWriting={false}
+                                                triggerLabel="Flashcard çalış"
                                                 onFlashcard={() =>
                                                   startWordbookStudy("wordbook-due", "flashcard", card.category)
                                                 }
@@ -3085,9 +3110,25 @@ export default function Home() {
                           )}
                         </section>
                         <section className="wordbook-subsection wordbook-due-mode-section mvp-card">
-                          <div className="wordbook-due-mode-header">
-                            <h3 className="wordbook-due-mode-title">Yazma Pratiği Tekrarları</h3>
-                            <p className="wordbook-due-mode-count">{filteredDueWritingCards.length} kelime</p>
+                          <div className="wordbook-due-mode-header wordbook-subsection-header">
+                            <div className="wordbook-due-mode-header-text">
+                              <h3 className="wordbook-due-mode-title">Yazma Pratiği Tekrarları</h3>
+                              <p className="wordbook-due-mode-count">{filteredDueWritingCards.length} kelime</p>
+                            </div>
+                            {wordbookDueWritingCards.length > 0 ? (
+                              <div className="wordbook-subsection-header-actions">
+                                <WordbookStudyMenu
+                                  menuId="due-section-write"
+                                  openMenuId={wordbookStudyMenuId}
+                                  onOpenChange={setWordbookStudyMenuId}
+                                  allowFlashcard={false}
+                                  triggerLabel="Yazma çalış"
+                                  writingDisabled={filteredDueWritingCards.length === 0}
+                                  onFlashcard={() => startWordbookStudy("wordbook-due", "flashcard")}
+                                  onWriting={() => startWordbookStudy("wordbook-due", "writing")}
+                                />
+                              </div>
+                            ) : null}
                           </div>
                           {wordbookDueWritingCards.length === 0 ? (
                             <div className="wordbook-empty wordbook-empty-panel" role="status">
@@ -3095,17 +3136,6 @@ export default function Home() {
                             </div>
                           ) : (
                             <>
-                              <div className="wordbook-due-mode-action">
-                                <WordbookStudyMenu
-                                  menuId="due-section-write"
-                                  openMenuId={wordbookStudyMenuId}
-                                  onOpenChange={setWordbookStudyMenuId}
-                                  flashcardDisabled={filteredDueFlashcardCards.length === 0}
-                                  writingDisabled={filteredDueWritingCards.length === 0}
-                                  onFlashcard={() => startWordbookStudy("wordbook-due", "flashcard")}
-                                  onWriting={() => startWordbookStudy("wordbook-due", "writing")}
-                                />
-                              </div>
                               {normalizeSearchValue(wordbookSearchQuery) &&
                               filteredDueWritingCards.length === 0 ? (
                                 <div className="wordbook-search-empty wordbook-search-empty-panel" role="status">
@@ -3119,13 +3149,15 @@ export default function Home() {
                                     return (
                                       <li key={card.id} className="wordbook-list-item">
                                         {showGroup && (
-                                          <div className="wordbook-group-head wordbook-group-head-row">
+                                          <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
                                             <span className="wordbook-group-title">{card.category}</span>
-                                            <div className="wordbook-group-actions">
+                                            <div className="wordbook-group-actions wordbook-category-actions">
                                               <WordbookStudyMenu
                                                 menuId={`due-wr-${card.category}`}
                                                 openMenuId={wordbookStudyMenuId}
                                                 onOpenChange={setWordbookStudyMenuId}
+                                                allowFlashcard={false}
+                                                triggerLabel="Yazma çalış"
                                                 onFlashcard={() =>
                                                   startWordbookStudy("wordbook-due", "flashcard", card.category)
                                                 }
@@ -3154,28 +3186,6 @@ export default function Home() {
                   </>
                 )}
               </>
-            )}
-            {wordbookView === "today" && wordbookActiveList.length > 0 && (
-              <div className="wordbook-list-study-bar">
-                <WordbookStudyMenu
-                  menuId="list-today"
-                  openMenuId={wordbookStudyMenuId}
-                  onOpenChange={setWordbookStudyMenuId}
-                  onFlashcard={() => startWordbookStudy("wordbook-today", "flashcard")}
-                  onWriting={() => startWordbookStudy("wordbook-today", "writing")}
-                />
-              </div>
-            )}
-            {wordbookView === "all" && wordbookActiveList.length > 0 && (
-              <div className="wordbook-list-study-bar">
-                <WordbookStudyMenu
-                  menuId="list-all"
-                  openMenuId={wordbookStudyMenuId}
-                  onOpenChange={setWordbookStudyMenuId}
-                  onFlashcard={() => startWordbookStudy("wordbook-all", "flashcard")}
-                  onWriting={() => startWordbookStudy("wordbook-all", "writing")}
-                />
-              </div>
             )}
             {wordbookView === "today" && wordbookActiveList.length === 0 && (
               <div className="wordbook-empty wordbook-empty-panel" role="status">
@@ -3208,13 +3218,14 @@ export default function Home() {
                     return (
                       <li key={card.id} className="wordbook-list-item">
                         {showGroup && wordbookView === "today" && (
-                          <div className="wordbook-group-head wordbook-group-head-row">
+                          <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
                             <span className="wordbook-group-title">{card.category}</span>
-                            <div className="wordbook-group-actions">
+                            <div className="wordbook-group-actions wordbook-category-actions">
                               <WordbookStudyMenu
                                 menuId={`today-cat-${card.category}`}
                                 openMenuId={wordbookStudyMenuId}
                                 onOpenChange={setWordbookStudyMenuId}
+                                triggerLabel="Çalış"
                                 onFlashcard={() => startWordbookStudy("wordbook-today", "flashcard", card.category)}
                                 onWriting={() => startWordbookStudy("wordbook-today", "writing", card.category)}
                               />
@@ -3222,13 +3233,14 @@ export default function Home() {
                           </div>
                         )}
                         {showGroup && wordbookView === "all" && (
-                          <div className="wordbook-group-head wordbook-group-head-row">
+                          <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
                             <span className="wordbook-group-title">{card.category}</span>
-                            <div className="wordbook-group-actions">
+                            <div className="wordbook-group-actions wordbook-category-actions">
                               <WordbookStudyMenu
                                 menuId={`all-cat-${card.category}`}
                                 openMenuId={wordbookStudyMenuId}
                                 onOpenChange={setWordbookStudyMenuId}
+                                triggerLabel="Çalış"
                                 onFlashcard={() => startWordbookStudy("wordbook-all", "flashcard", card.category)}
                                 onWriting={() => startWordbookStudy("wordbook-all", "writing", card.category)}
                               />

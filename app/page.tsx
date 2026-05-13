@@ -2803,36 +2803,38 @@ export default function Home() {
               className="deck-card deck-card-clickable wordbook-card"
               onClick={() => setWordbookView("due")}
             >
-              <h2 className="deck-card-title wordbook-card-title">Bugün Tekrar Edilecekler</h2>
-              <p className="deck-card-meta wordbook-card-desc">
-                Tekrar zamanı gelen flashcard ve yazma pratiği kelimeleri.
-              </p>
+              <div className="wordbook-card-header">
+                <h2 className="deck-card-title wordbook-card-title">Bugün Tekrar Edilecekler</h2>
+                <span className="wordbook-card-count">{wordbookDueUniqueCount}</span>
+              </div>
+              <p className="deck-card-meta wordbook-card-desc">Tekrar zamanı gelen kelimeler.</p>
               <p className="wordbook-card-due-split">
-                Flashcard: {wordbookDueFlashcardCards.length}
-                <br />
-                Yazma: {wordbookDueWritingCards.length}
+                Flashcard: {wordbookDueFlashcardCards.length} · Yazma: {wordbookDueWritingCards.length}
               </p>
-              <p className="wordbook-card-count">{wordbookDueUniqueCount}</p>
             </button>
             <button
               type="button"
               className="deck-card deck-card-clickable wordbook-card"
               onClick={() => setWordbookView("today")}
             >
-              <h2 className="deck-card-title wordbook-card-title">Bugün Çalışılan Kelimeler</h2>
+              <div className="wordbook-card-header">
+                <h2 className="deck-card-title wordbook-card-title">Bugün Çalışılan Kelimeler</h2>
+                <span className="wordbook-card-count">{wordbookTodayCards.length}</span>
+              </div>
               <p className="deck-card-meta wordbook-card-desc">Bugün pratik yaptığın kelimeler.</p>
-              <p className="wordbook-card-count">{wordbookTodayCards.length}</p>
             </button>
             <button
               type="button"
               className="deck-card deck-card-clickable wordbook-card"
               onClick={() => setWordbookView("all")}
             >
-              <h2 className="deck-card-title wordbook-card-title">Tüm Çalışılan Kelimeler</h2>
+              <div className="wordbook-card-header">
+                <h2 className="deck-card-title wordbook-card-title">Tüm Çalışılan Kelimeler</h2>
+                <span className="wordbook-card-count">{wordbookAllStudiedCards.length}</span>
+              </div>
               <p className="deck-card-meta wordbook-card-desc">
                 Daha önce en az bir kez çalıştığın tüm kelimeler.
               </p>
-              <p className="wordbook-card-count">{wordbookAllStudiedCards.length}</p>
             </button>
           </div>
           </div>

@@ -477,10 +477,11 @@ button.deck-card-clickable:focus-visible {
 }
 
 .wordbook-card-due-split {
-  margin: 8px 0 0;
-  font-size: 13px;
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 500;
   color: #64748b;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 .wordbook-subsection.wordbook-due-mode-section {
@@ -674,24 +675,63 @@ button.deck-card-clickable:focus-visible {
   max-width: 40rem;
 }
 
+.wordbook-page .wordbook-home.deck-grid {
+  margin: 10px 0 0;
+  gap: 10px;
+}
+
 .wordbook-home {
   margin: 0;
 }
 
-.wordbook-card .wordbook-card-title {
-  margin: 0;
+/* Kelime Defteri ana özet kartları — Kelimeler sekmesindeki .deck-card’tan ayrı kompakt düzen */
+.wordbook-home .wordbook-card {
+  padding: 13px 14px 13px;
+  gap: 5px;
+  min-height: 0;
+  border-radius: 14px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.06);
+  text-align: left;
 }
 
-.wordbook-card-desc {
-  margin-top: 6px;
-  line-height: 1.45;
+.wordbook-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.wordbook-card-header .wordbook-card-title,
+.wordbook-card-header .deck-card-title {
+  flex: 1 1 auto;
+  margin: 0;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: #0f172a;
 }
 
 .wordbook-card-count {
-  margin: 10px 0 0;
-  font-size: 28px;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 1px 0 0 6px;
+  font-size: 1.65rem;
   font-weight: 800;
+  line-height: 1;
   color: #4f46e5;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.wordbook-card-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #64748b;
 }
 
 .wordbook-list-view {

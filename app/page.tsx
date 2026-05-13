@@ -703,6 +703,12 @@ function deckDetailStudyStatusFilterLabel(status: string): string {
   return status;
 }
 
+function deckDetailFilterOptionClassNames(isSelected: boolean): string {
+  return isSelected
+    ? "deck-detail-filter-option deck-detail-filter-option-active deck-detail-filter-option--active"
+    : "deck-detail-filter-option";
+}
+
 function filterWordbookCardsBySearch(cards: Card[], rawQuery: string): Card[] {
   const q = normalizeSearchValue(rawQuery);
   if (!q) return cards;
@@ -2963,31 +2969,46 @@ export default function Home() {
                       <div className="deck-detail-filter-group">
                         <div className="deck-detail-filter-title">Seviye</div>
                         <div className="deck-detail-filter-options">
-                          {DECK_DETAIL_CEFR_FILTERS.map((v) => (
-                            <button
-                              key={v}
-                              type="button"
-                              className={
-                                deckFilters.cefr === v
-                                  ? "deck-detail-filter-option deck-detail-filter-option--active"
-                                  : "deck-detail-filter-option"
-                              }
-                              onClick={() => setDeckFilters((f) => ({ ...f, cefr: v }))}
-                            >
-                              {v}
-                            </button>
-                          ))}
+                          {DECK_DETAIL_CEFR_FILTERS.map((v) => {
+                            const selected = deckFilters.cefr === v;
+                            return (
+                              <button
+                                key={v}
+                                type="button"
+                                className={deckDetailFilterOptionClassNames(selected)}
+                                onClick={() =>
+                                  setDeckFilters((f) => ({ ...f, cefr: f.cefr === v ? null : v }))
+                                }
+                              >
+                                {selected ? (
+                                  <span className="deck-detail-filter-option-check" aria-hidden>
+                                    ✓{" "}
+                                  </span>
+                                ) : null}
+                                {v}
+                              </button>
+                            );
+                          })}
                           <button
                             type="button"
-                            className={
-                              deckFilters.cefr === DECK_DETAIL_FILTER_MISSING
-                                ? "deck-detail-filter-option deck-detail-filter-option--active"
-                                : "deck-detail-filter-option"
-                            }
+                            className={deckDetailFilterOptionClassNames(
+                              deckFilters.cefr === DECK_DETAIL_FILTER_MISSING,
+                            )}
                             onClick={() =>
-                              setDeckFilters((f) => ({ ...f, cefr: DECK_DETAIL_FILTER_MISSING }))
+                              setDeckFilters((f) => ({
+                                ...f,
+                                cefr:
+                                  f.cefr === DECK_DETAIL_FILTER_MISSING
+                                    ? null
+                                    : DECK_DETAIL_FILTER_MISSING,
+                              }))
                             }
                           >
+                            {deckFilters.cefr === DECK_DETAIL_FILTER_MISSING ? (
+                              <span className="deck-detail-filter-option-check" aria-hidden>
+                                ✓{" "}
+                              </span>
+                            ) : null}
                             Veri yok
                           </button>
                         </div>
@@ -2995,31 +3016,49 @@ export default function Home() {
                       <div className="deck-detail-filter-group">
                         <div className="deck-detail-filter-title">Kelime türü</div>
                         <div className="deck-detail-filter-options">
-                          {DECK_DETAIL_WORD_TYPE_FILTERS.map((v) => (
-                            <button
-                              key={v}
-                              type="button"
-                              className={
-                                deckFilters.wordType === v
-                                  ? "deck-detail-filter-option deck-detail-filter-option--active"
-                                  : "deck-detail-filter-option"
-                              }
-                              onClick={() => setDeckFilters((f) => ({ ...f, wordType: v }))}
-                            >
-                              {v}
-                            </button>
-                          ))}
+                          {DECK_DETAIL_WORD_TYPE_FILTERS.map((v) => {
+                            const selected = deckFilters.wordType === v;
+                            return (
+                              <button
+                                key={v}
+                                type="button"
+                                className={deckDetailFilterOptionClassNames(selected)}
+                                onClick={() =>
+                                  setDeckFilters((f) => ({
+                                    ...f,
+                                    wordType: f.wordType === v ? null : v,
+                                  }))
+                                }
+                              >
+                                {selected ? (
+                                  <span className="deck-detail-filter-option-check" aria-hidden>
+                                    ✓{" "}
+                                  </span>
+                                ) : null}
+                                {v}
+                              </button>
+                            );
+                          })}
                           <button
                             type="button"
-                            className={
-                              deckFilters.wordType === DECK_DETAIL_FILTER_MISSING
-                                ? "deck-detail-filter-option deck-detail-filter-option--active"
-                                : "deck-detail-filter-option"
-                            }
+                            className={deckDetailFilterOptionClassNames(
+                              deckFilters.wordType === DECK_DETAIL_FILTER_MISSING,
+                            )}
                             onClick={() =>
-                              setDeckFilters((f) => ({ ...f, wordType: DECK_DETAIL_FILTER_MISSING }))
+                              setDeckFilters((f) => ({
+                                ...f,
+                                wordType:
+                                  f.wordType === DECK_DETAIL_FILTER_MISSING
+                                    ? null
+                                    : DECK_DETAIL_FILTER_MISSING,
+                              }))
                             }
                           >
+                            {deckFilters.wordType === DECK_DETAIL_FILTER_MISSING ? (
+                              <span className="deck-detail-filter-option-check" aria-hidden>
+                                ✓{" "}
+                              </span>
+                            ) : null}
                             Veri yok
                           </button>
                         </div>
@@ -3029,79 +3068,121 @@ export default function Home() {
                         <div className="deck-detail-filter-options">
                           <button
                             type="button"
-                            className={
-                              deckFilters.studyStatus === DECK_DETAIL_STUDY_NOT
-                                ? "deck-detail-filter-option deck-detail-filter-option--active"
-                                : "deck-detail-filter-option"
-                            }
+                            className={deckDetailFilterOptionClassNames(
+                              deckFilters.studyStatus === DECK_DETAIL_STUDY_NOT,
+                            )}
                             onClick={() =>
-                              setDeckFilters((f) => ({ ...f, studyStatus: DECK_DETAIL_STUDY_NOT }))
+                              setDeckFilters((f) => ({
+                                ...f,
+                                studyStatus:
+                                  f.studyStatus === DECK_DETAIL_STUDY_NOT
+                                    ? null
+                                    : DECK_DETAIL_STUDY_NOT,
+                              }))
                             }
                           >
+                            {deckFilters.studyStatus === DECK_DETAIL_STUDY_NOT ? (
+                              <span className="deck-detail-filter-option-check" aria-hidden>
+                                ✓{" "}
+                              </span>
+                            ) : null}
                             Çalışılmadı
                           </button>
                           <button
                             type="button"
-                            className={
-                              deckFilters.studyStatus === DECK_DETAIL_STUDY_STUDIED
-                                ? "deck-detail-filter-option deck-detail-filter-option--active"
-                                : "deck-detail-filter-option"
-                            }
+                            className={deckDetailFilterOptionClassNames(
+                              deckFilters.studyStatus === DECK_DETAIL_STUDY_STUDIED,
+                            )}
                             onClick={() =>
-                              setDeckFilters((f) => ({ ...f, studyStatus: DECK_DETAIL_STUDY_STUDIED }))
+                              setDeckFilters((f) => ({
+                                ...f,
+                                studyStatus:
+                                  f.studyStatus === DECK_DETAIL_STUDY_STUDIED
+                                    ? null
+                                    : DECK_DETAIL_STUDY_STUDIED,
+                              }))
                             }
                           >
+                            {deckFilters.studyStatus === DECK_DETAIL_STUDY_STUDIED ? (
+                              <span className="deck-detail-filter-option-check" aria-hidden>
+                                ✓{" "}
+                              </span>
+                            ) : null}
                             Çalışıldı
                           </button>
                           <button
                             type="button"
-                            className={
-                              deckFilters.studyStatus === DECK_DETAIL_STUDY_DUE
-                                ? "deck-detail-filter-option deck-detail-filter-option--active"
-                                : "deck-detail-filter-option"
-                            }
+                            className={deckDetailFilterOptionClassNames(
+                              deckFilters.studyStatus === DECK_DETAIL_STUDY_DUE,
+                            )}
                             onClick={() =>
-                              setDeckFilters((f) => ({ ...f, studyStatus: DECK_DETAIL_STUDY_DUE }))
+                              setDeckFilters((f) => ({
+                                ...f,
+                                studyStatus:
+                                  f.studyStatus === DECK_DETAIL_STUDY_DUE
+                                    ? null
+                                    : DECK_DETAIL_STUDY_DUE,
+                              }))
                             }
                           >
+                            {deckFilters.studyStatus === DECK_DETAIL_STUDY_DUE ? (
+                              <span className="deck-detail-filter-option-check" aria-hidden>
+                                ✓{" "}
+                              </span>
+                            ) : null}
                             Tekrar zamanı
                           </button>
                         </div>
                       </div>
                       <div className="deck-detail-filter-group">
-                        <div className="deck-detail-filter-title">Mod</div>
+                        <div className="deck-detail-filter-title deck-detail-filter-title--multiline">
+                          Durumu şuna göre kontrol et
+                        </div>
                         <div className="deck-detail-filter-options">
                           <button
                             type="button"
-                            className={
-                              deckFilters.mode === "any"
-                                ? "deck-detail-filter-option deck-detail-filter-option--active"
-                                : "deck-detail-filter-option"
-                            }
+                            className={deckDetailFilterOptionClassNames(deckFilters.mode === "any")}
                             onClick={() => setDeckFilters((f) => ({ ...f, mode: "any" }))}
                           >
+                            {deckFilters.mode === "any" ? (
+                              <span className="deck-detail-filter-option-check" aria-hidden>
+                                ✓{" "}
+                              </span>
+                            ) : null}
                             Herhangi biri
                           </button>
                           <button
                             type="button"
-                            className={
-                              deckFilters.mode === "flashcard"
-                                ? "deck-detail-filter-option deck-detail-filter-option--active"
-                                : "deck-detail-filter-option"
+                            className={deckDetailFilterOptionClassNames(deckFilters.mode === "flashcard")}
+                            onClick={() =>
+                              setDeckFilters((f) => ({
+                                ...f,
+                                mode: f.mode === "flashcard" ? "any" : "flashcard",
+                              }))
                             }
-                            onClick={() => setDeckFilters((f) => ({ ...f, mode: "flashcard" }))}
                           >
+                            {deckFilters.mode === "flashcard" ? (
+                              <span className="deck-detail-filter-option-check" aria-hidden>
+                                ✓{" "}
+                              </span>
+                            ) : null}
                             Flashcard
                           </button>
                           <button
                             type="button"
-                            className={
-                              deckFilters.mode === "writing"
-                                ? "deck-detail-filter-option deck-detail-filter-option--active"
-                                : "deck-detail-filter-option"
+                            className={deckDetailFilterOptionClassNames(deckFilters.mode === "writing")}
+                            onClick={() =>
+                              setDeckFilters((f) => ({
+                                ...f,
+                                mode: f.mode === "writing" ? "any" : "writing",
+                              }))
                             }
-                            onClick={() => setDeckFilters((f) => ({ ...f, mode: "writing" }))}
                           >
+                            {deckFilters.mode === "writing" ? (
+                              <span className="deck-detail-filter-option-check" aria-hidden>
+                                ✓{" "}
+                              </span>
+                            ) : null}
                             Yazma
                           </button>
                         </div>
@@ -3121,10 +3202,18 @@ export default function Home() {
               </div>
             </div>
             {deckDetailHasActiveFilters ? (
-              <div className="deck-detail-filter-chips" aria-label="Aktif filtreler">
+              <div
+                className="deck-detail-filter-chips deck-detail-active-filters"
+                aria-label="Aktif filtreler"
+              >
                 {deckFilters.cefr !== null ? (
                   <span className="deck-detail-filter-chip">
-                    {deckFilters.cefr === DECK_DETAIL_FILTER_MISSING ? "Seviye yok" : deckFilters.cefr}
+                    <span className="deck-detail-filter-chip-check" aria-hidden>
+                      ✓
+                    </span>
+                    <span className="deck-detail-filter-chip-text">
+                      {deckFilters.cefr === DECK_DETAIL_FILTER_MISSING ? "Seviye yok" : deckFilters.cefr}
+                    </span>
                     <button
                       type="button"
                       className="deck-detail-filter-chip-remove"
@@ -3137,9 +3226,14 @@ export default function Home() {
                 ) : null}
                 {deckFilters.wordType !== null ? (
                   <span className="deck-detail-filter-chip">
-                    {deckFilters.wordType === DECK_DETAIL_FILTER_MISSING
-                      ? "Tür yok"
-                      : deckFilters.wordType}
+                    <span className="deck-detail-filter-chip-check" aria-hidden>
+                      ✓
+                    </span>
+                    <span className="deck-detail-filter-chip-text">
+                      {deckFilters.wordType === DECK_DETAIL_FILTER_MISSING
+                        ? "Tür yok"
+                        : deckFilters.wordType}
+                    </span>
                     <button
                       type="button"
                       className="deck-detail-filter-chip-remove"
@@ -3152,7 +3246,12 @@ export default function Home() {
                 ) : null}
                 {deckFilters.studyStatus !== null ? (
                   <span className="deck-detail-filter-chip">
-                    {deckDetailStudyStatusFilterLabel(deckFilters.studyStatus)}
+                    <span className="deck-detail-filter-chip-check" aria-hidden>
+                      ✓
+                    </span>
+                    <span className="deck-detail-filter-chip-text">
+                      {deckDetailStudyStatusFilterLabel(deckFilters.studyStatus)}
+                    </span>
                     <button
                       type="button"
                       className="deck-detail-filter-chip-remove"
@@ -3165,11 +3264,16 @@ export default function Home() {
                 ) : null}
                 {deckFilters.mode !== "any" ? (
                   <span className="deck-detail-filter-chip">
-                    {deckFilters.mode === "flashcard" ? "Flashcard" : "Yazma"}
+                    <span className="deck-detail-filter-chip-check" aria-hidden>
+                      ✓
+                    </span>
+                    <span className="deck-detail-filter-chip-text">
+                      {deckFilters.mode === "flashcard" ? "Flashcard" : "Yazma"}
+                    </span>
                     <button
                       type="button"
                       className="deck-detail-filter-chip-remove"
-                      aria-label="Mod filtresini kaldır"
+                      aria-label="Durum kontrolü filtresini kaldır"
                       onClick={() => setDeckFilters((f) => ({ ...f, mode: "any" }))}
                     >
                       ×

@@ -637,6 +637,44 @@ function sortWordbookCards(list: Card[]): Card[] {
   });
 }
 
+type WordbookWordRowProps = {
+  card: Card;
+  onOpen: () => void;
+  modeChipLabel?: string;
+};
+
+function WordbookWordRow({ card, onOpen, modeChipLabel }: WordbookWordRowProps) {
+  return (
+    <div
+      className="wordbook-row word-row-clickable"
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
+    >
+      <div className="wordbook-row-main">
+        <span className="wordbook-fi">{card.back}</span>
+        <span className="wordbook-tr">{card.front}</span>
+        <div className="wordbook-row-chips">
+          <span className="wordbook-chip wordbook-chip-deck">{card.category}</span>
+          {modeChipLabel ? <span className="wordbook-chip wordbook-chip-mode">{modeChipLabel}</span> : null}
+        </div>
+      </div>
+      <div className="wordbook-row-trail">
+        <span className="wordbook-row-chevron" aria-hidden>
+          ›
+        </span>
+        <span className="word-status-pill">{getWordStudyStatus(card)}</span>
+      </div>
+    </div>
+  );
+}
+
 function levenshtein(a: string, b: string): number {
   const matrix = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
   for (let i = 0; i <= a.length; i++) matrix[i][0] = i;
@@ -2752,14 +2790,27 @@ export default function Home() {
           ) : (
             <>
               {wordbookView === "home" && (
-          <div className="wordbook-home deck-grid">
+          <div className="wordbook-page">
+            <header className="wordbook-header">
+              <h1 className="wordbook-page-title">Kelime Defteri</h1>
+              <p className="wordbook-page-lead">
+                Tekrar zamanı gelen, bugün çalıştığın ve tüm çalışılmış kelimeler.
+              </p>
+              <p className="wordbook-summary-line">
+                Bugün tekrar: {wordbookDueUniqueCount} · Bugün çalışılan: {wordbookTodayCards.length} · Tüm çalışılan:{" "}
+                {wordbookAllStudiedCards.length}
+              </p>
+            </header>
+            <div className="wordbook-home deck-grid">
             <button
               type="button"
               className="deck-card deck-card-clickable wordbook-card"
               onClick={() => setWordbookView("due")}
             >
               <h2 className="deck-card-title wordbook-card-title">Bugün Tekrar Edilecekler</h2>
-              <p className="deck-card-meta">Zamanı gelen kelimeler</p>
+              <p className="deck-card-meta wordbook-card-desc">
+                Tekrar zamanı gelen flashcard ve yazma pratiği kelimeleri.
+              </p>
               <p className="wordbook-card-due-split">
                 Flashcard: {wordbookDueFlashcardCards.length}
                 <br />
@@ -2773,7 +2824,7 @@ export default function Home() {
               onClick={() => setWordbookView("today")}
             >
               <h2 className="deck-card-title wordbook-card-title">Bugün Çalışılan Kelimeler</h2>
-              <p className="deck-card-meta">Bugün temas ettiğin kelimeler</p>
+              <p className="deck-card-meta wordbook-card-desc">Bugün pratik yaptığın kelimeler.</p>
               <p className="wordbook-card-count">{wordbookTodayCards.length}</p>
             </button>
             <button
@@ -2782,16 +2833,19 @@ export default function Home() {
               onClick={() => setWordbookView("all")}
             >
               <h2 className="deck-card-title wordbook-card-title">Tüm Çalışılan Kelimeler</h2>
-              <p className="deck-card-meta">Bugüne kadar çalıştığın kelimeler</p>
+              <p className="deck-card-meta wordbook-card-desc">
+                Daha önce en az bir kez çalıştığın tüm kelimeler.
+              </p>
               <p className="wordbook-card-count">{wordbookAllStudiedCards.length}</p>
             </button>
+          </div>
           </div>
         )}
 
               {wordbookView !== "home" && (
           <div className="wordbook-list-view">
             <div className="wordbook-list-header">
-              <button type="button" className="btn btn-ghost deck-detail-back" onClick={() => setWordbookView("home")}>
+              <button type="button" className="btn btn-ghost wordbook-list-back" onClick={() => setWordbookView("home")}>
                 ← Kelime Defteri
               </button>
               <h2 className="wordbook-list-title">
@@ -2801,43 +2855,58 @@ export default function Home() {
                     ? "Bugün Çalışılan Kelimeler"
                     : "Tüm Çalışılan Kelimeler"}
               </h2>
+              <p className="wordbook-list-subtitle">
+                {wordbookView === "due"
+                  ? "Tekrar zamanı gelen flashcard ve yazma pratiği kelimeleri."
+                  : wordbookView === "today"
+                    ? "Bugün pratik yaptığın kelimeler."
+                    : "Daha önce en az bir kez çalıştığın tüm kelimeler."}
+              </p>
             </div>
             {wordbookView !== "due" && (
-              <div className="wordbook-search">
-                <input
-                  id="wordbook-search-input"
-                  type="search"
-                  className="text-input wordbook-search-input"
-                  placeholder="Kelime ara..."
-                  aria-label="Kelime ara"
-                  value={wordbookSearchQuery}
-                  onChange={(event) => setWordbookSearchQuery(event.target.value)}
-                  autoComplete="off"
-                />
+              <div className="wordbook-search-row">
+                <div className="wordbook-search-field">
+                  <input
+                    id="wordbook-search-input"
+                    type="search"
+                    className="text-input wordbook-search-input"
+                    placeholder="Kelime ara..."
+                    aria-label="Kelime ara"
+                    value={wordbookSearchQuery}
+                    onChange={(event) => setWordbookSearchQuery(event.target.value)}
+                    autoComplete="off"
+                  />
+                </div>
               </div>
             )}
             {wordbookView === "due" && (
               <>
                 {wordbookDueFlashcardCards.length === 0 && wordbookDueWritingCards.length === 0 ? (
-                  <p className="wordbook-empty">Bugün tekrar edilecek kelime yok.</p>
+                  <div className="wordbook-empty wordbook-empty-panel" role="status">
+                    <p className="wordbook-empty-title">Bugün tekrar edilecek kelime yok.</p>
+                  </div>
                 ) : (
                   <>
-                    <div className="wordbook-search">
-                      <input
-                        id="wordbook-search-due-input"
-                        type="search"
-                        className="text-input wordbook-search-input"
-                        placeholder="Kelime ara..."
-                        aria-label="Kelime ara"
-                        value={wordbookSearchQuery}
-                        onChange={(event) => setWordbookSearchQuery(event.target.value)}
-                        autoComplete="off"
-                      />
+                    <div className="wordbook-search-row">
+                      <div className="wordbook-search-field">
+                        <input
+                          id="wordbook-search-due-input"
+                          type="search"
+                          className="text-input wordbook-search-input"
+                          placeholder="Kelime ara..."
+                          aria-label="Kelime ara"
+                          value={wordbookSearchQuery}
+                          onChange={(event) => setWordbookSearchQuery(event.target.value)}
+                          autoComplete="off"
+                        />
+                      </div>
                     </div>
                     {normalizeSearchValue(wordbookSearchQuery) &&
                       filteredDueFlashcardCards.length === 0 &&
                       filteredDueWritingCards.length === 0 && (
-                        <p className="wordbook-search-empty">Aramanızla eşleşen kelime yok.</p>
+                        <div className="wordbook-search-empty wordbook-search-empty-panel" role="status">
+                          <p className="wordbook-search-empty-title">Sonuç bulunamadı.</p>
+                        </div>
                       )}
                     {!(
                       normalizeSearchValue(wordbookSearchQuery) &&
@@ -2845,13 +2914,15 @@ export default function Home() {
                       filteredDueWritingCards.length === 0
                     ) && (
                       <>
-                        <section className="wordbook-due-mode-section mvp-card">
+                        <section className="wordbook-subsection wordbook-due-mode-section mvp-card">
                           <div className="wordbook-due-mode-header">
                             <h3 className="wordbook-due-mode-title">Flashcard Tekrarları</h3>
                             <p className="wordbook-due-mode-count">{filteredDueFlashcardCards.length} kelime</p>
                           </div>
                           {wordbookDueFlashcardCards.length === 0 ? (
-                            <p className="wordbook-empty">Bugün için flashcard tekrarı yok.</p>
+                            <div className="wordbook-empty wordbook-empty-panel" role="status">
+                              <p className="wordbook-empty-title">Bugün için flashcard tekrarı yok.</p>
+                            </div>
                           ) : (
                             <>
                               <div className="wordbook-due-mode-action">
@@ -2866,7 +2937,9 @@ export default function Home() {
                               </div>
                               {normalizeSearchValue(wordbookSearchQuery) &&
                               filteredDueFlashcardCards.length === 0 ? (
-                                <p className="wordbook-search-empty">Eşleşen flashcard tekrarı yok.</p>
+                                <div className="wordbook-search-empty wordbook-search-empty-panel" role="status">
+                                  <p className="wordbook-search-empty-title">Sonuç bulunamadı.</p>
+                                </div>
                               ) : (
                                 <ul className="wordbook-list">
                                   {filteredDueFlashcardCards.map((card, index) => {
@@ -2890,23 +2963,11 @@ export default function Home() {
                                             </div>
                                           </div>
                                         )}
-                                        <div
-                                          className="wordbook-row word-row-clickable"
-                                          role="button"
-                                          tabIndex={0}
-                                          onClick={() => setSelectedWordCard(card)}
-                                          onKeyDown={(event) => {
-                                            if (event.key === "Enter" || event.key === " ") {
-                                              event.preventDefault();
-                                              setSelectedWordCard(card);
-                                            }
-                                          }}
-                                        >
-                                          <span className="wordbook-fi">{card.back}</span>
-                                          <span className="wordbook-tr">{card.front}</span>
-                                          <span className="wordbook-category">{card.category}</span>
-                                          <span className="word-status-pill">{getWordStudyStatus(card)}</span>
-                                        </div>
+                                        <WordbookWordRow
+                                          card={card}
+                                          modeChipLabel="Flashcard"
+                                          onOpen={() => setSelectedWordCard(card)}
+                                        />
                                       </li>
                                     );
                                   })}
@@ -2915,13 +2976,15 @@ export default function Home() {
                             </>
                           )}
                         </section>
-                        <section className="wordbook-due-mode-section mvp-card">
+                        <section className="wordbook-subsection wordbook-due-mode-section mvp-card">
                           <div className="wordbook-due-mode-header">
                             <h3 className="wordbook-due-mode-title">Yazma Pratiği Tekrarları</h3>
                             <p className="wordbook-due-mode-count">{filteredDueWritingCards.length} kelime</p>
                           </div>
                           {wordbookDueWritingCards.length === 0 ? (
-                            <p className="wordbook-empty">Bugün için yazma pratiği tekrarı yok.</p>
+                            <div className="wordbook-empty wordbook-empty-panel" role="status">
+                              <p className="wordbook-empty-title">Bugün için yazma pratiği tekrarı yok.</p>
+                            </div>
                           ) : (
                             <>
                               <div className="wordbook-due-mode-action">
@@ -2936,7 +2999,9 @@ export default function Home() {
                               </div>
                               {normalizeSearchValue(wordbookSearchQuery) &&
                               filteredDueWritingCards.length === 0 ? (
-                                <p className="wordbook-search-empty">Eşleşen yazma tekrarı yok.</p>
+                                <div className="wordbook-search-empty wordbook-search-empty-panel" role="status">
+                                  <p className="wordbook-search-empty-title">Sonuç bulunamadı.</p>
+                                </div>
                               ) : (
                                 <ul className="wordbook-list">
                                   {filteredDueWritingCards.map((card, index) => {
@@ -2960,23 +3025,11 @@ export default function Home() {
                                             </div>
                                           </div>
                                         )}
-                                        <div
-                                          className="wordbook-row word-row-clickable"
-                                          role="button"
-                                          tabIndex={0}
-                                          onClick={() => setSelectedWordCard(card)}
-                                          onKeyDown={(event) => {
-                                            if (event.key === "Enter" || event.key === " ") {
-                                              event.preventDefault();
-                                              setSelectedWordCard(card);
-                                            }
-                                          }}
-                                        >
-                                          <span className="wordbook-fi">{card.back}</span>
-                                          <span className="wordbook-tr">{card.front}</span>
-                                          <span className="wordbook-category">{card.category}</span>
-                                          <span className="word-status-pill">{getWordStudyStatus(card)}</span>
-                                        </div>
+                                        <WordbookWordRow
+                                          card={card}
+                                          modeChipLabel="Yazma"
+                                          onOpen={() => setSelectedWordCard(card)}
+                                        />
                                       </li>
                                     );
                                   })}
@@ -3028,19 +3081,25 @@ export default function Home() {
               </div>
             )}
             {wordbookView === "today" && wordbookActiveList.length === 0 && (
-              <p className="wordbook-empty">Bugün henüz kelime çalışmadın.</p>
+              <div className="wordbook-empty wordbook-empty-panel" role="status">
+                <p className="wordbook-empty-title">Bugün henüz kelime çalışmadın.</p>
+              </div>
             )}
             {wordbookView === "all" && wordbookActiveList.length === 0 && (
-              <p className="wordbook-empty">
-                Henüz Kelime Defteri&apos;nde kelime yok. Flashcard veya Yazma Pratiği ile kelime çalıştıkça burada
-                görünecek.
-              </p>
+              <div className="wordbook-empty wordbook-empty-panel" role="status">
+                <p className="wordbook-empty-title">
+                  Henüz Kelime Defteri&apos;nde kelime yok. Flashcard veya Yazma Pratiği ile kelime çalıştıkça burada
+                  görünecek.
+                </p>
+              </div>
             )}
             {wordbookView !== "due" &&
               wordbookActiveList.length > 0 &&
               normalizeSearchValue(wordbookSearchQuery) &&
               filteredWordbookActiveList.length === 0 && (
-                <p className="wordbook-search-empty">Aramanızla eşleşen kelime yok.</p>
+                <div className="wordbook-search-empty wordbook-search-empty-panel" role="status">
+                  <p className="wordbook-search-empty-title">Sonuç bulunamadı.</p>
+                </div>
               )}
             {wordbookView !== "due" &&
               wordbookActiveList.length > 0 &&
@@ -3093,23 +3152,7 @@ export default function Home() {
                             </div>
                           </div>
                         )}
-                        <div
-                          className="wordbook-row word-row-clickable"
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setSelectedWordCard(card)}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
-                              setSelectedWordCard(card);
-                            }
-                          }}
-                        >
-                          <span className="wordbook-fi">{card.back}</span>
-                          <span className="wordbook-tr">{card.front}</span>
-                          <span className="wordbook-category">{card.category}</span>
-                          <span className="word-status-pill">{getWordStudyStatus(card)}</span>
-                        </div>
+                        <WordbookWordRow card={card} onOpen={() => setSelectedWordCard(card)} />
                       </li>
                     );
                   })}

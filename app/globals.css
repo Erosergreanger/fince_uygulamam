@@ -419,19 +419,61 @@ button.deck-card-clickable:focus-visible {
   line-height: 1.45;
 }
 
-.wordbook-search {
-  margin-bottom: 12px;
+.wordbook-search-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  margin-bottom: 14px;
+  width: 100%;
+}
+
+.wordbook-search-field {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .wordbook-search-input {
   width: 100%;
-  max-width: 360px;
+  max-width: none;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  padding: 11px 14px;
+  font-size: 15px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.wordbook-search-input:hover {
+  border-color: #94a3b8;
+}
+
+.wordbook-search-input:focus {
+  outline: none;
+  border-color: #818cf8;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
 }
 
 .wordbook-search-empty {
   margin: 12px 0 0;
   font-size: 14px;
   color: #64748b;
+}
+
+.wordbook-search-empty-panel {
+  margin: 10px 0 0;
+  padding: 18px 14px;
+  text-align: center;
+  border: 1px dashed #e2e8f0;
+  border-radius: 14px;
+  background: #f8fafc;
+}
+
+.wordbook-search-empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #334155;
 }
 
 .wordbook-card-due-split {
@@ -441,9 +483,18 @@ button.deck-card-clickable:focus-visible {
   line-height: 1.45;
 }
 
+.wordbook-subsection.wordbook-due-mode-section {
+  margin-bottom: 0;
+}
+
 .wordbook-due-mode-section {
   margin-bottom: 14px;
-  padding: 14px 16px;
+  padding: 16px 16px 14px;
+  border-radius: 14px;
+}
+
+.wordbook-list-view .wordbook-subsection + .wordbook-subsection {
+  margin-top: 14px;
 }
 
 .wordbook-due-mode-header {
@@ -457,14 +508,16 @@ button.deck-card-clickable:focus-visible {
 
 .wordbook-due-mode-title {
   margin: 0;
-  font-size: 17px;
+  font-size: 1.05rem;
   font-weight: 700;
   color: #0f172a;
+  letter-spacing: -0.01em;
 }
 
 .wordbook-due-mode-count {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 600;
   color: #64748b;
 }
 
@@ -474,7 +527,7 @@ button.deck-card-clickable:focus-visible {
 
 .wordbook-due-mode-action .btn {
   width: 100%;
-  max-width: 360px;
+  max-width: none;
 }
 
 .deck-word-list {
@@ -595,16 +648,55 @@ button.deck-card-clickable:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.wordbook-page {
+  margin: 8px 0 20px;
+}
+
+.wordbook-header {
+  margin-bottom: 18px;
+  padding: 0 2px;
+}
+
+.wordbook-page-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.wordbook-page-lead {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #64748b;
+  max-width: 40rem;
+}
+
+.wordbook-summary-line {
+  margin: 10px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+  line-height: 1.45;
+}
+
 .wordbook-home {
-  margin: 16px 0;
+  margin: 0;
 }
 
 .wordbook-card .wordbook-card-title {
   margin: 0;
 }
 
+.wordbook-card-desc {
+  margin-top: 6px;
+  line-height: 1.45;
+}
+
 .wordbook-card-count {
-  margin: 8px 0 0;
+  margin: 10px 0 0;
   font-size: 28px;
   font-weight: 800;
   color: #4f46e5;
@@ -614,7 +706,7 @@ button.deck-card-clickable:focus-visible {
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 16px;
-  padding: 16px;
+  padding: 18px 18px 16px;
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
   margin: 16px 0;
 }
@@ -622,15 +714,49 @@ button.deck-card-clickable:focus-visible {
 .wordbook-list-header {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 14px;
 }
 
+.wordbook-list-back.btn {
+  width: auto;
+  min-width: 0;
+  max-width: fit-content;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+}
+
+.wordbook-list-back.btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
 .wordbook-list-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
+  margin: 4px 0 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
   color: #0f172a;
+  line-height: 1.25;
+}
+
+.wordbook-list-subtitle {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #64748b;
+  max-width: 36rem;
 }
 
 .wordbook-empty {
@@ -639,6 +765,23 @@ button.deck-card-clickable:focus-visible {
   color: #64748b;
   font-size: 14px;
   line-height: 1.5;
+}
+
+.wordbook-empty-panel {
+  margin: 8px 0 0;
+  padding: 18px 14px;
+  text-align: center;
+  border: 1px dashed #e2e8f0;
+  border-radius: 14px;
+  background: #f8fafc;
+}
+
+.wordbook-empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #334155;
+  line-height: 1.45;
 }
 
 .wordbook-list {
@@ -709,7 +852,7 @@ button.deck-card-clickable:focus-visible {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin: 16px 0;
+  margin: 0 0 14px;
 }
 
 .wordbook-due-actions .btn {
@@ -754,36 +897,96 @@ button.deck-card-clickable:focus-visible {
 }
 
 .wordbook-row {
-  display: grid;
-  grid-template-columns: 150px minmax(150px, 1fr) 130px 220px;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 12px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #f8fafc;
+  border-radius: 14px;
+  background: #ffffff;
   font-size: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.wordbook-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+}
+
+.wordbook-row-trail {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(200px, 40%);
+}
+
+.wordbook-row-chevron {
+  font-size: 1.25rem;
+  font-weight: 500;
+  color: #cbd5e1;
+  line-height: 1;
+  user-select: none;
+}
+
+.wordbook-row-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.wordbook-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+}
+
+.wordbook-chip-deck {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.wordbook-chip-mode {
+  background: #eef2ff;
+  color: #4338ca;
+  border-color: #c7d2fe;
 }
 
 .wordbook-fi,
-.wordbook-tr,
-.wordbook-category {
+.wordbook-tr {
   min-width: 0;
   word-break: break-word;
 }
 
 .wordbook-fi {
   font-weight: 700;
+  font-size: 1rem;
   color: #0f172a;
+  line-height: 1.35;
 }
 
-.wordbook-tr,
-.wordbook-category {
+.wordbook-tr {
+  font-size: 0.8125rem;
   color: #64748b;
-}
-
-.wordbook-category {
-  font-size: 13px;
+  line-height: 1.4;
 }
 
 .stat-box {
@@ -1037,14 +1240,29 @@ button.deck-card-clickable:focus-visible {
   }
 
   .wordbook-row {
-    grid-template-columns: 1fr;
-    gap: 6px;
-    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
-  .wordbook-row .word-status-pill {
-    justify-self: start;
-    max-width: 100%;
+  .wordbook-row-trail {
+    width: 100%;
+    max-width: none;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 8px;
+    border-top: 1px solid #f1f5f9;
+    margin: 4px -2px 0;
+    padding-left: 2px;
+    padding-right: 2px;
+  }
+
+  .wordbook-row-trail .word-status-pill {
+    order: 1;
+  }
+
+  .wordbook-row-chevron {
+    order: 2;
   }
 
   .wordbook-due-actions {
@@ -1396,8 +1614,13 @@ button.deck-card-clickable:focus-visible {
 }
 
 .wordbook-row.word-row-clickable:hover {
-  background-color: #f1f5f9;
-  border-color: #cbd5e1;
+  border-color: #c7d2fe;
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.12);
+  background: #fafbff;
+}
+
+.wordbook-row.word-row-clickable:hover .wordbook-row-chevron {
+  color: #a5b4fc;
 }
 
 .wordbook-row.word-row-clickable:focus-visible {

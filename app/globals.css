@@ -538,9 +538,11 @@ button.deck-card-clickable:focus-visible {
     inset 0 0 0 1px rgba(99, 102, 241, 0.18);
 }
 
-.deck-detail-filter-option-check {
+/* Tek ✓: yalnızca pseudo-element (JSX ile çiftlenmesin) */
+.deck-detail-filter-option:is(.deck-detail-filter-option-active, .deck-detail-filter-option--active)::before {
+  content: "✓";
   flex-shrink: 0;
-  margin-right: 4px;
+  margin-right: 6px;
   font-size: 12px;
   font-weight: 800;
   color: #4f46e5;

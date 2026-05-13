@@ -2980,11 +2980,6 @@ export default function Home() {
                                   setDeckFilters((f) => ({ ...f, cefr: f.cefr === v ? null : v }))
                                 }
                               >
-                                {selected ? (
-                                  <span className="deck-detail-filter-option-check" aria-hidden>
-                                    ✓{" "}
-                                  </span>
-                                ) : null}
                                 {v}
                               </button>
                             );
@@ -3004,11 +2999,6 @@ export default function Home() {
                               }))
                             }
                           >
-                            {deckFilters.cefr === DECK_DETAIL_FILTER_MISSING ? (
-                              <span className="deck-detail-filter-option-check" aria-hidden>
-                                ✓{" "}
-                              </span>
-                            ) : null}
                             Veri yok
                           </button>
                         </div>
@@ -3030,11 +3020,6 @@ export default function Home() {
                                   }))
                                 }
                               >
-                                {selected ? (
-                                  <span className="deck-detail-filter-option-check" aria-hidden>
-                                    ✓{" "}
-                                  </span>
-                                ) : null}
                                 {v}
                               </button>
                             );
@@ -3054,11 +3039,6 @@ export default function Home() {
                               }))
                             }
                           >
-                            {deckFilters.wordType === DECK_DETAIL_FILTER_MISSING ? (
-                              <span className="deck-detail-filter-option-check" aria-hidden>
-                                ✓{" "}
-                              </span>
-                            ) : null}
                             Veri yok
                           </button>
                         </div>
@@ -3081,11 +3061,6 @@ export default function Home() {
                               }))
                             }
                           >
-                            {deckFilters.studyStatus === DECK_DETAIL_STUDY_NOT ? (
-                              <span className="deck-detail-filter-option-check" aria-hidden>
-                                ✓{" "}
-                              </span>
-                            ) : null}
                             Çalışılmadı
                           </button>
                           <button
@@ -3103,11 +3078,6 @@ export default function Home() {
                               }))
                             }
                           >
-                            {deckFilters.studyStatus === DECK_DETAIL_STUDY_STUDIED ? (
-                              <span className="deck-detail-filter-option-check" aria-hidden>
-                                ✓{" "}
-                              </span>
-                            ) : null}
                             Çalışıldı
                           </button>
                           <button
@@ -3125,11 +3095,6 @@ export default function Home() {
                               }))
                             }
                           >
-                            {deckFilters.studyStatus === DECK_DETAIL_STUDY_DUE ? (
-                              <span className="deck-detail-filter-option-check" aria-hidden>
-                                ✓{" "}
-                              </span>
-                            ) : null}
                             Tekrar zamanı
                           </button>
                         </div>
@@ -3144,11 +3109,6 @@ export default function Home() {
                             className={deckDetailFilterOptionClassNames(deckFilters.mode === "any")}
                             onClick={() => setDeckFilters((f) => ({ ...f, mode: "any" }))}
                           >
-                            {deckFilters.mode === "any" ? (
-                              <span className="deck-detail-filter-option-check" aria-hidden>
-                                ✓{" "}
-                              </span>
-                            ) : null}
                             Herhangi biri
                           </button>
                           <button
@@ -3161,11 +3121,6 @@ export default function Home() {
                               }))
                             }
                           >
-                            {deckFilters.mode === "flashcard" ? (
-                              <span className="deck-detail-filter-option-check" aria-hidden>
-                                ✓{" "}
-                              </span>
-                            ) : null}
                             Flashcard
                           </button>
                           <button
@@ -3178,11 +3133,6 @@ export default function Home() {
                               }))
                             }
                           >
-                            {deckFilters.mode === "writing" ? (
-                              <span className="deck-detail-filter-option-check" aria-hidden>
-                                ✓{" "}
-                              </span>
-                            ) : null}
                             Yazma
                           </button>
                         </div>

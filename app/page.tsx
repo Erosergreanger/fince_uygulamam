@@ -102,6 +102,30 @@ type Card = {
   cefrLevel?: WordLevel;
 };
 
+type DeckDetailFilterMode = "any" | "flashcard" | "writing";
+type DeckDetailFilters = {
+  cefr: string | null;
+  wordType: string | null;
+  studyStatus: string | null;
+  mode: DeckDetailFilterMode;
+};
+
+/** "Veri yok" CEFR / kelime türü filtreleri için; null = grup kapalı */
+const DECK_DETAIL_FILTER_MISSING = "__deck_detail_missing__";
+const DECK_DETAIL_STUDY_NOT = "not_studied";
+const DECK_DETAIL_STUDY_STUDIED = "studied";
+const DECK_DETAIL_STUDY_DUE = "due";
+
+const INITIAL_DECK_FILTERS: DeckDetailFilters = {
+  cefr: null,
+  wordType: null,
+  studyStatus: null,
+  mode: "any",
+};
+
+const DECK_DETAIL_CEFR_FILTERS = ["A1", "A2", "B1"] as const;
+const DECK_DETAIL_WORD_TYPE_FILTERS = ["isim", "fiil", "sıfat", "zarf", "sayı", "kalıp"] as const;
+
 const WORD_FORM_LABELS: Record<keyof WordForms, string> = {
   nominative: "Nominatif",
   genitive: "Genitif",
@@ -619,6 +643,66 @@ function normalizeSearchValue(value: string): string {
   return stripFinnishDiacritics(value.trim().toLocaleLowerCase("fi-FI"));
 }
 
+function normalizeDeckFilterTr(value: string): string {
+  return value.trim().toLocaleLowerCase("tr-TR");
+}
+
+function matchesDeckCefrFilter(card: Card, cefr: string | null): boolean {
+  if (cefr === null) return true;
+  const raw = (card.cefrLevel ?? "").trim();
+  if (cefr === DECK_DETAIL_FILTER_MISSING) return raw === "";
+  return raw === cefr;
+}
+
+function matchesDeckWordTypeFilter(card: Card, wordType: string | null): boolean {
+  if (wordType === null) return true;
+  const raw = (card.wordTypeTr ?? "").trim();
+  if (wordType === DECK_DETAIL_FILTER_MISSING) return raw === "";
+  return normalizeDeckFilterTr(raw) === normalizeDeckFilterTr(wordType);
+}
+
+function matchesDeckStudyStatusFilter(
+  card: Card,
+  studyStatus: string | null,
+  mode: DeckDetailFilterMode,
+  now: number,
+): boolean {
+  if (studyStatus === null) return true;
+  const fc = card.progress.flashcard;
+  const wr = card.progress.writing;
+  if (studyStatus === DECK_DETAIL_STUDY_NOT) {
+    if (mode === "flashcard") return fc.lastReviewedAt === null;
+    if (mode === "writing") return wr.lastReviewedAt === null;
+    return fc.lastReviewedAt === null && wr.lastReviewedAt === null;
+  }
+  if (studyStatus === DECK_DETAIL_STUDY_STUDIED) {
+    if (mode === "flashcard") return fc.lastReviewedAt !== null;
+    if (mode === "writing") return wr.lastReviewedAt !== null;
+    return fc.lastReviewedAt !== null || wr.lastReviewedAt !== null;
+  }
+  if (studyStatus === DECK_DETAIL_STUDY_DUE) {
+    if (mode === "flashcard") return fc.dueDate <= now;
+    if (mode === "writing") return wr.dueDate <= now;
+    return fc.dueDate <= now || wr.dueDate <= now;
+  }
+  return true;
+}
+
+function matchesDeckDetailFilters(card: Card, filters: DeckDetailFilters, now: number): boolean {
+  return (
+    matchesDeckCefrFilter(card, filters.cefr) &&
+    matchesDeckWordTypeFilter(card, filters.wordType) &&
+    matchesDeckStudyStatusFilter(card, filters.studyStatus, filters.mode, now)
+  );
+}
+
+function deckDetailStudyStatusFilterLabel(status: string): string {
+  if (status === DECK_DETAIL_STUDY_NOT) return "Çalışılmadı";
+  if (status === DECK_DETAIL_STUDY_STUDIED) return "Çalışıldı";
+  if (status === DECK_DETAIL_STUDY_DUE) return "Tekrar zamanı";
+  return status;
+}
+
 function filterWordbookCardsBySearch(cards: Card[], rawQuery: string): Card[] {
   const q = normalizeSearchValue(rawQuery);
   if (!q) return cards;
@@ -974,6 +1058,8 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>("words");
   const [activeDeckView, setActiveDeckView] = useState<string | "all" | null>(null);
   const [deckSearchQuery, setDeckSearchQuery] = useState("");
+  const [deckFilters, setDeckFilters] = useState<DeckDetailFilters>(INITIAL_DECK_FILTERS);
+  const [deckFilterPanelOpen, setDeckFilterPanelOpen] = useState(false);
   /** Deste detayında "Çalış" menüsü (açık/kapalı) */
   const [studyMenuOpen, setStudyMenuOpen] = useState(false);
   const [wordbookView, setWordbookView] = useState<WordbookView>("home");
@@ -1058,6 +1144,8 @@ export default function Home() {
   useEffect(() => {
     if (activeTab === "add") {
       setDeckSearchQuery("");
+      setDeckFilters(INITIAL_DECK_FILTERS);
+      setDeckFilterPanelOpen(false);
       setActiveDeckView(null);
       setActiveTab("words");
     }
@@ -1938,6 +2026,8 @@ export default function Home() {
     setWordbookView("home");
     setWordbookSearchQuery("");
     setDeckSearchQuery("");
+    setDeckFilters(INITIAL_DECK_FILTERS);
+    setDeckFilterPanelOpen(false);
     setActiveDeckView(null);
     if (mode === "writing") {
       const cat = category ?? "all";
@@ -1966,6 +2056,8 @@ export default function Home() {
     setStudyScope({ type: "normal" });
     setWordbookSearchQuery("");
     setDeckSearchQuery("");
+    setDeckFilters(INITIAL_DECK_FILTERS);
+    setDeckFilterPanelOpen(false);
     setActiveDeckView(null);
     setSelectedCategory(category);
     setTestSession(null);
@@ -1996,6 +2088,8 @@ export default function Home() {
     clearFlashcardSessionState();
     setSelectedWordCard(null);
     setDeckSearchQuery("");
+    setDeckFilters(INITIAL_DECK_FILTERS);
+    setDeckFilterPanelOpen(false);
     setWordbookSearchQuery("");
     setIsAnswerVisible(false);
     setWritingFeedback(null);
@@ -2024,6 +2118,8 @@ export default function Home() {
     setSelectedWordCard(null);
     setActiveTab("words");
     setDeckSearchQuery("");
+    setDeckFilters(INITIAL_DECK_FILTERS);
+    setDeckFilterPanelOpen(false);
     setWordbookSearchQuery("");
     const trimmed = deckLabel.trim();
     if (trimmed === "Tüm Kelimeler" || trimmed.toLowerCase() === "all") {
@@ -2046,6 +2142,8 @@ export default function Home() {
     setIsWritingChecked(false);
     setStudyScope({ type: "normal" });
     setDeckSearchQuery("");
+    setDeckFilters(INITIAL_DECK_FILTERS);
+    setDeckFilterPanelOpen(false);
     setWordbookSearchQuery("");
     setActiveDeckView(null);
     if (next === "words") {
@@ -2062,14 +2160,30 @@ export default function Home() {
     return cards.filter((card) => card.category === activeDeckView);
   }, [cards, activeDeckView]);
 
+  const deckDetailHasActiveFilters = useMemo(
+    () =>
+      deckFilters.cefr !== null ||
+      deckFilters.wordType !== null ||
+      deckFilters.studyStatus !== null ||
+      deckFilters.mode !== "any",
+    [deckFilters],
+  );
+
   const filteredDeckDetailCards = useMemo(() => {
     const q = normalizeSearchValue(deckSearchQuery);
-    if (!q) return deckDetailCards;
-    return deckDetailCards.filter(
-      (card) =>
-        normalizeSearchValue(card.back).includes(q) || normalizeSearchValue(card.front).includes(q),
-    );
-  }, [deckDetailCards, deckSearchQuery]);
+    const now = Date.now();
+    let list = deckDetailCards;
+    if (q) {
+      list = list.filter(
+        (card) =>
+          normalizeSearchValue(card.back).includes(q) || normalizeSearchValue(card.front).includes(q),
+      );
+    }
+    return list.filter((card) => matchesDeckDetailFilters(card, deckFilters, now));
+  }, [deckDetailCards, deckSearchQuery, deckFilters]);
+
+  const deckDetailListRestricted =
+    Boolean(normalizeSearchValue(deckSearchQuery)) || deckDetailHasActiveFilters;
 
   const deckDetailStudiedCount = useMemo(
     () =>
@@ -2103,6 +2217,8 @@ export default function Home() {
 
   function enterDeckDetail(view: string | "all") {
     setDeckSearchQuery("");
+    setDeckFilters(INITIAL_DECK_FILTERS);
+    setDeckFilterPanelOpen(false);
     setStudyMenuOpen(false);
     setActiveDeckView(view);
   }
@@ -2112,6 +2228,7 @@ export default function Home() {
     const ids = deckDetailCards.map((c) => c.id);
     if (ids.length === 0) return;
     setStudyMenuOpen(false);
+    setDeckFilterPanelOpen(false);
     setSelectedWordCard(null);
     setMixedStudy(null);
     setTestSession({
@@ -2143,6 +2260,7 @@ export default function Home() {
     const ordered = deckDetailCards;
     if (ordered.length === 0) return;
     setStudyMenuOpen(false);
+    setDeckFilterPanelOpen(false);
     clearWritingSessionState();
     clearFlashcardSessionState();
     setTestSession(null);
@@ -2282,6 +2400,8 @@ export default function Home() {
 
   function closeDeckDetail() {
     setDeckSearchQuery("");
+    setDeckFilters(INITIAL_DECK_FILTERS);
+    setDeckFilterPanelOpen(false);
     setStudyMenuOpen(false);
     setActiveDeckView(null);
   }
@@ -2738,6 +2858,7 @@ export default function Home() {
                       aria-expanded={studyMenuOpen && deckDetailCards.length > 0}
                       onClick={() => {
                         if (deckDetailCards.length === 0) return;
+                        setDeckFilterPanelOpen(false);
                         setStudyMenuOpen((open) => !open);
                       }}
                     >
@@ -2797,7 +2918,7 @@ export default function Home() {
                   {activeDeckView === "all" ? "Tüm Kelimeler" : activeDeckView}
                 </h2>
                 <p className="deck-detail-meta-line">
-                  {normalizeSearchValue(deckSearchQuery)
+                  {deckDetailListRestricted
                     ? `${filteredDeckDetailCards.length} / ${deckDetailCards.length} kelime`
                     : deckDetailStudiedCount > 0
                       ? `${deckDetailCards.length} kelime · ${deckDetailStudiedCount} çalışıldı`
@@ -2818,11 +2939,249 @@ export default function Home() {
                   autoComplete="off"
                 />
               </div>
+              <div className="deck-detail-filter-slot">
+                <div className="deck-detail-filter-wrap">
+                  <button
+                    type="button"
+                    className="btn deck-detail-filter-trigger"
+                    aria-expanded={deckFilterPanelOpen}
+                    aria-controls="deck-filter-panel"
+                    onClick={() => {
+                      setStudyMenuOpen(false);
+                      setDeckFilterPanelOpen((open) => !open);
+                    }}
+                  >
+                    {deckFilterPanelOpen ? "Filtrele ▴" : "Filtrele ▾"}
+                  </button>
+                  {deckFilterPanelOpen ? (
+                    <div
+                      id="deck-filter-panel"
+                      className="deck-detail-filter-panel"
+                      role="dialog"
+                      aria-label="Kelime filtreleri"
+                    >
+                      <div className="deck-detail-filter-section">
+                        <div className="deck-detail-filter-section-title">Seviye</div>
+                        <div className="deck-detail-filter-options">
+                          {DECK_DETAIL_CEFR_FILTERS.map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              className={
+                                deckFilters.cefr === v
+                                  ? "deck-detail-filter-option deck-detail-filter-option--active"
+                                  : "deck-detail-filter-option"
+                              }
+                              onClick={() => setDeckFilters((f) => ({ ...f, cefr: v }))}
+                            >
+                              {v}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            className={
+                              deckFilters.cefr === DECK_DETAIL_FILTER_MISSING
+                                ? "deck-detail-filter-option deck-detail-filter-option--active"
+                                : "deck-detail-filter-option"
+                            }
+                            onClick={() =>
+                              setDeckFilters((f) => ({ ...f, cefr: DECK_DETAIL_FILTER_MISSING }))
+                            }
+                          >
+                            Veri yok
+                          </button>
+                        </div>
+                      </div>
+                      <div className="deck-detail-filter-section">
+                        <div className="deck-detail-filter-section-title">Kelime türü</div>
+                        <div className="deck-detail-filter-options">
+                          {DECK_DETAIL_WORD_TYPE_FILTERS.map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              className={
+                                deckFilters.wordType === v
+                                  ? "deck-detail-filter-option deck-detail-filter-option--active"
+                                  : "deck-detail-filter-option"
+                              }
+                              onClick={() => setDeckFilters((f) => ({ ...f, wordType: v }))}
+                            >
+                              {v}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            className={
+                              deckFilters.wordType === DECK_DETAIL_FILTER_MISSING
+                                ? "deck-detail-filter-option deck-detail-filter-option--active"
+                                : "deck-detail-filter-option"
+                            }
+                            onClick={() =>
+                              setDeckFilters((f) => ({ ...f, wordType: DECK_DETAIL_FILTER_MISSING }))
+                            }
+                          >
+                            Veri yok
+                          </button>
+                        </div>
+                      </div>
+                      <div className="deck-detail-filter-section">
+                        <div className="deck-detail-filter-section-title">Çalışma durumu</div>
+                        <div className="deck-detail-filter-options">
+                          <button
+                            type="button"
+                            className={
+                              deckFilters.studyStatus === DECK_DETAIL_STUDY_NOT
+                                ? "deck-detail-filter-option deck-detail-filter-option--active"
+                                : "deck-detail-filter-option"
+                            }
+                            onClick={() =>
+                              setDeckFilters((f) => ({ ...f, studyStatus: DECK_DETAIL_STUDY_NOT }))
+                            }
+                          >
+                            Çalışılmadı
+                          </button>
+                          <button
+                            type="button"
+                            className={
+                              deckFilters.studyStatus === DECK_DETAIL_STUDY_STUDIED
+                                ? "deck-detail-filter-option deck-detail-filter-option--active"
+                                : "deck-detail-filter-option"
+                            }
+                            onClick={() =>
+                              setDeckFilters((f) => ({ ...f, studyStatus: DECK_DETAIL_STUDY_STUDIED }))
+                            }
+                          >
+                            Çalışıldı
+                          </button>
+                          <button
+                            type="button"
+                            className={
+                              deckFilters.studyStatus === DECK_DETAIL_STUDY_DUE
+                                ? "deck-detail-filter-option deck-detail-filter-option--active"
+                                : "deck-detail-filter-option"
+                            }
+                            onClick={() =>
+                              setDeckFilters((f) => ({ ...f, studyStatus: DECK_DETAIL_STUDY_DUE }))
+                            }
+                          >
+                            Tekrar zamanı
+                          </button>
+                        </div>
+                      </div>
+                      <div className="deck-detail-filter-section">
+                        <div className="deck-detail-filter-section-title">Mod</div>
+                        <div className="deck-detail-filter-options">
+                          <button
+                            type="button"
+                            className={
+                              deckFilters.mode === "any"
+                                ? "deck-detail-filter-option deck-detail-filter-option--active"
+                                : "deck-detail-filter-option"
+                            }
+                            onClick={() => setDeckFilters((f) => ({ ...f, mode: "any" }))}
+                          >
+                            Herhangi biri
+                          </button>
+                          <button
+                            type="button"
+                            className={
+                              deckFilters.mode === "flashcard"
+                                ? "deck-detail-filter-option deck-detail-filter-option--active"
+                                : "deck-detail-filter-option"
+                            }
+                            onClick={() => setDeckFilters((f) => ({ ...f, mode: "flashcard" }))}
+                          >
+                            Flashcard
+                          </button>
+                          <button
+                            type="button"
+                            className={
+                              deckFilters.mode === "writing"
+                                ? "deck-detail-filter-option deck-detail-filter-option--active"
+                                : "deck-detail-filter-option"
+                            }
+                            onClick={() => setDeckFilters((f) => ({ ...f, mode: "writing" }))}
+                          >
+                            Yazma
+                          </button>
+                        </div>
+                      </div>
+                      <div className="deck-detail-filter-panel-footer">
+                        <button
+                          type="button"
+                          className="btn btn-ghost deck-detail-filter-clear-panel"
+                          onClick={() => setDeckFilters(INITIAL_DECK_FILTERS)}
+                        >
+                          Filtreleri temizle
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
             </div>
-            {normalizeSearchValue(deckSearchQuery) && filteredDeckDetailCards.length === 0 ? (
+            {deckDetailHasActiveFilters ? (
+              <div className="deck-detail-filter-chips" aria-label="Aktif filtreler">
+                {deckFilters.cefr !== null ? (
+                  <span className="deck-detail-filter-chip">
+                    {deckFilters.cefr === DECK_DETAIL_FILTER_MISSING ? "Seviye yok" : deckFilters.cefr}
+                    <button
+                      type="button"
+                      className="deck-detail-filter-chip-remove"
+                      aria-label="Seviye filtresini kaldır"
+                      onClick={() => setDeckFilters((f) => ({ ...f, cefr: null }))}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ) : null}
+                {deckFilters.wordType !== null ? (
+                  <span className="deck-detail-filter-chip">
+                    {deckFilters.wordType === DECK_DETAIL_FILTER_MISSING
+                      ? "Tür yok"
+                      : deckFilters.wordType}
+                    <button
+                      type="button"
+                      className="deck-detail-filter-chip-remove"
+                      aria-label="Kelime türü filtresini kaldır"
+                      onClick={() => setDeckFilters((f) => ({ ...f, wordType: null }))}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ) : null}
+                {deckFilters.studyStatus !== null ? (
+                  <span className="deck-detail-filter-chip">
+                    {deckDetailStudyStatusFilterLabel(deckFilters.studyStatus)}
+                    <button
+                      type="button"
+                      className="deck-detail-filter-chip-remove"
+                      aria-label="Çalışma durumu filtresini kaldır"
+                      onClick={() => setDeckFilters((f) => ({ ...f, studyStatus: null }))}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ) : null}
+                {deckFilters.mode !== "any" ? (
+                  <span className="deck-detail-filter-chip">
+                    {deckFilters.mode === "flashcard" ? "Flashcard" : "Yazma"}
+                    <button
+                      type="button"
+                      className="deck-detail-filter-chip-remove"
+                      aria-label="Mod filtresini kaldır"
+                      onClick={() => setDeckFilters((f) => ({ ...f, mode: "any" }))}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            {deckDetailListRestricted && filteredDeckDetailCards.length === 0 ? (
               <div className="deck-detail-empty-search" role="status">
                 <p className="deck-detail-empty-search-title">Sonuç bulunamadı.</p>
-                <p className="deck-detail-empty-search-hint">Farklı bir arama deneyin.</p>
+                <p className="deck-detail-empty-search-hint">Farklı bir arama veya filtre deneyin.</p>
               </div>
             ) : (
               <ul className="deck-word-list">

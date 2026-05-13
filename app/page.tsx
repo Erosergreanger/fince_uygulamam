@@ -2796,10 +2796,6 @@ export default function Home() {
               <p className="wordbook-page-lead">
                 Tekrar zamanı gelen, bugün çalıştığın ve tüm çalışılmış kelimeler.
               </p>
-              <p className="wordbook-summary-line">
-                Bugün tekrar: {wordbookDueUniqueCount} · Bugün çalışılan: {wordbookTodayCards.length} · Tüm çalışılan:{" "}
-                {wordbookAllStudiedCards.length}
-              </p>
             </header>
             <div className="wordbook-home deck-grid">
             <button

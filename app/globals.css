@@ -674,14 +674,6 @@ button.deck-card-clickable:focus-visible {
   max-width: 40rem;
 }
 
-.wordbook-summary-line {
-  margin: 10px 0 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: #475569;
-  line-height: 1.45;
-}
-
 .wordbook-home {
   margin: 0;
 }

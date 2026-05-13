@@ -3050,7 +3050,6 @@ export default function Home() {
                                   openMenuId={wordbookStudyMenuId}
                                   onOpenChange={setWordbookStudyMenuId}
                                   allowWriting={false}
-                                  triggerLabel="Flashcard çalış"
                                   flashcardDisabled={filteredDueFlashcardCards.length === 0}
                                   onFlashcard={() => startWordbookStudy("wordbook-due", "flashcard")}
                                   onWriting={() => startWordbookStudy("wordbook-due", "writing")}
@@ -3085,7 +3084,6 @@ export default function Home() {
                                                 openMenuId={wordbookStudyMenuId}
                                                 onOpenChange={setWordbookStudyMenuId}
                                                 allowWriting={false}
-                                                triggerLabel="Flashcard çalış"
                                                 onFlashcard={() =>
                                                   startWordbookStudy("wordbook-due", "flashcard", card.category)
                                                 }
@@ -3122,7 +3120,6 @@ export default function Home() {
                                   openMenuId={wordbookStudyMenuId}
                                   onOpenChange={setWordbookStudyMenuId}
                                   allowFlashcard={false}
-                                  triggerLabel="Yazma çalış"
                                   writingDisabled={filteredDueWritingCards.length === 0}
                                   onFlashcard={() => startWordbookStudy("wordbook-due", "flashcard")}
                                   onWriting={() => startWordbookStudy("wordbook-due", "writing")}
@@ -3157,7 +3154,6 @@ export default function Home() {
                                                 openMenuId={wordbookStudyMenuId}
                                                 onOpenChange={setWordbookStudyMenuId}
                                                 allowFlashcard={false}
-                                                triggerLabel="Yazma çalış"
                                                 onFlashcard={() =>
                                                   startWordbookStudy("wordbook-due", "flashcard", card.category)
                                                 }

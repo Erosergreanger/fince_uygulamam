@@ -845,6 +845,8 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<Tab>("words");
   const [activeDeckView, setActiveDeckView] = useState<string | "all" | null>(null);
   const [deckSearchQuery, setDeckSearchQuery] = useState("");
+  /** Deste detayında "Çalış" menüsü (açık/kapalı) */
+  const [studyMenuOpen, setStudyMenuOpen] = useState(false);
   const [wordbookView, setWordbookView] = useState<WordbookView>("home");
   const [wordbookSearchQuery, setWordbookSearchQuery] = useState("");
   const [studyScope, setStudyScope] = useState<StudyScope>({ type: "normal" });
@@ -1825,6 +1827,7 @@ export default function Home() {
   }
 
   function openStudyForDeck(category: string, mode: ReviewMode) {
+    setStudyMenuOpen(false);
     setStudyScope({ type: "normal" });
     setWordbookSearchQuery("");
     setDeckSearchQuery("");
@@ -1957,6 +1960,7 @@ export default function Home() {
 
   function enterDeckDetail(view: string | "all") {
     setDeckSearchQuery("");
+    setStudyMenuOpen(false);
     setActiveDeckView(view);
   }
 
@@ -1964,6 +1968,7 @@ export default function Home() {
     if (activeDeckView === null) return;
     const ids = deckDetailCards.map((c) => c.id);
     if (ids.length === 0) return;
+    setStudyMenuOpen(false);
     setSelectedWordCard(null);
     setMixedStudy(null);
     setTestSession({
@@ -1994,6 +1999,7 @@ export default function Home() {
     if (activeDeckView === null) return;
     const ordered = deckDetailCards;
     if (ordered.length === 0) return;
+    setStudyMenuOpen(false);
     clearWritingSessionState();
     clearFlashcardSessionState();
     setTestSession(null);
@@ -2133,6 +2139,7 @@ export default function Home() {
 
   function closeDeckDetail() {
     setDeckSearchQuery("");
+    setStudyMenuOpen(false);
     setActiveDeckView(null);
   }
 
@@ -2589,37 +2596,67 @@ export default function Home() {
                       : `${deckDetailCards.length} kelime`}
                   </p>
                 </div>
-                <div className="deck-detail-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => openStudyForDeck(activeDeckView === "all" ? "all" : activeDeckView, "flashcard")}
-                  >
-                    Flashcard ile çalış
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-success"
-                    onClick={() => openStudyForDeck(activeDeckView === "all" ? "all" : activeDeckView, "writing")}
-                  >
-                    Yazarak çalış
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={deckDetailCards.length === 0}
-                    onClick={beginTestModeSetup}
-                  >
-                    Test çöz
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-warning"
-                    disabled={deckDetailCards.length === 0}
-                    onClick={startMixedStudyFromDeck}
-                  >
-                    Karma çalış
-                  </button>
+                <div className="deck-detail-actions deck-detail-actions-study">
+                  <div className="deck-study-menu-wrap">
+                    <button
+                      type="button"
+                      className="btn btn-primary deck-study-menu-trigger"
+                      disabled={deckDetailCards.length === 0}
+                      aria-expanded={studyMenuOpen && deckDetailCards.length > 0}
+                      onClick={() => {
+                        if (deckDetailCards.length === 0) return;
+                        setStudyMenuOpen((open) => !open);
+                      }}
+                    >
+                      {studyMenuOpen ? "Çalış ▴" : "Çalış ▾"}
+                    </button>
+                    {studyMenuOpen && deckDetailCards.length > 0 && (
+                      <div className="deck-study-menu-panel" role="group" aria-label="Çalışma seçenekleri">
+                        <div className="deck-study-menu">
+                          <button
+                            type="button"
+                            className="deck-study-menu-item"
+                            onClick={() => {
+                              setStudyMenuOpen(false);
+                              openStudyForDeck(activeDeckView === "all" ? "all" : activeDeckView, "flashcard");
+                            }}
+                          >
+                            Flashcard ile çalış
+                          </button>
+                          <button
+                            type="button"
+                            className="deck-study-menu-item"
+                            onClick={() => {
+                              setStudyMenuOpen(false);
+                              openStudyForDeck(activeDeckView === "all" ? "all" : activeDeckView, "writing");
+                            }}
+                          >
+                            Yazarak çalış
+                          </button>
+                          <button
+                            type="button"
+                            className="deck-study-menu-item"
+                            onClick={() => {
+                              setStudyMenuOpen(false);
+                              beginTestModeSetup();
+                            }}
+                          >
+                            Test çöz
+                          </button>
+                          <button
+                            type="button"
+                            className="deck-study-menu-item"
+                            onClick={() => {
+                              setStudyMenuOpen(false);
+                              startMixedStudyFromDeck();
+                            }}
+                          >
+                            Karma çalış
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

@@ -1936,6 +1936,14 @@ export default function Home() {
     );
   }, [deckDetailCards, deckSearchQuery]);
 
+  const deckDetailStudiedCount = useMemo(
+    () =>
+      deckDetailCards.filter(
+        (c) => c.progress.flashcard.lastReviewedAt !== null || c.progress.writing.lastReviewedAt !== null,
+      ).length,
+    [deckDetailCards],
+  );
+
   const filteredWordbookActiveList = useMemo(
     () => filterWordbookCardsBySearch(wordbookActiveList, wordbookSearchQuery),
     [wordbookActiveList, wordbookSearchQuery],
@@ -2582,20 +2590,10 @@ export default function Home() {
               {activeDeckView !== null && (
           <div className="deck-detail">
             <div className="deck-detail-header">
-              <button type="button" className="btn btn-ghost deck-detail-back" onClick={closeDeckDetail}>
-                ← Kelimeler
-              </button>
-              <div className="deck-detail-header-main">
-                <div className="deck-detail-title-block">
-                  <h2 className="deck-detail-title">
-                    {activeDeckView === "all" ? "Tüm Kelimeler" : activeDeckView}
-                  </h2>
-                  <p className="deck-detail-count">
-                    {normalizeSearchValue(deckSearchQuery)
-                      ? `${filteredDeckDetailCards.length} / ${deckDetailCards.length} kelime`
-                      : `${deckDetailCards.length} kelime`}
-                  </p>
-                </div>
+              <div className="deck-detail-header-top">
+                <button type="button" className="btn btn-ghost deck-detail-back" onClick={closeDeckDetail}>
+                  ← Geri
+                </button>
                 <div className="deck-detail-actions deck-detail-actions-study">
                   <div className="deck-study-menu-wrap">
                     <button
@@ -2659,44 +2657,83 @@ export default function Home() {
                   </div>
                 </div>
               </div>
+              <div className="deck-detail-header-body">
+                <h2 className="deck-detail-title">
+                  {activeDeckView === "all" ? "Tüm Kelimeler" : activeDeckView}
+                </h2>
+                <p className="deck-detail-meta-line">
+                  {normalizeSearchValue(deckSearchQuery)
+                    ? `${filteredDeckDetailCards.length} / ${deckDetailCards.length} kelime`
+                    : deckDetailStudiedCount > 0
+                      ? `${deckDetailCards.length} kelime · ${deckDetailStudiedCount} çalışıldı`
+                      : `${deckDetailCards.length} kelime`}
+                </p>
+              </div>
             </div>
-            <div className="deck-search">
-              <input
-                id="deck-search-input"
-                type="search"
-                className="text-input deck-search-input"
-                placeholder="Kelime ara..."
-                aria-label="Kelime ara"
-                value={deckSearchQuery}
-                onChange={(event) => setDeckSearchQuery(event.target.value)}
-                autoComplete="off"
-              />
+            <div className="deck-detail-search-row">
+              <div className="deck-detail-search-field">
+                <input
+                  id="deck-search-input"
+                  type="search"
+                  className="text-input deck-detail-search-input"
+                  placeholder="Kelime ara..."
+                  aria-label="Kelime ara"
+                  value={deckSearchQuery}
+                  onChange={(event) => setDeckSearchQuery(event.target.value)}
+                  autoComplete="off"
+                />
+              </div>
             </div>
             {normalizeSearchValue(deckSearchQuery) && filteredDeckDetailCards.length === 0 ? (
-              <p className="deck-search-empty">Aramanızla eşleşen kelime yok.</p>
+              <div className="deck-detail-empty-search" role="status">
+                <p className="deck-detail-empty-search-title">Sonuç bulunamadı.</p>
+                <p className="deck-detail-empty-search-hint">Farklı bir arama deneyin.</p>
+              </div>
             ) : (
               <ul className="deck-word-list">
-                {filteredDeckDetailCards.map((card) => (
-                  <li
-                    key={card.id}
-                    className="deck-word-list-item word-row-clickable"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setSelectedWordCard(card)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        setSelectedWordCard(card);
-                      }
-                    }}
-                  >
-                    <div className="deck-word-row">
-                      <span className="deck-word-fi">{card.back}</span>
-                      <span className="deck-word-tr">{card.front}</span>
-                      <span className="word-status-pill">{getWordStudyStatus(card)}</span>
-                    </div>
-                  </li>
-                ))}
+                {filteredDeckDetailCards.map((card) => {
+                  const typeLabel = card.wordTypeTr?.trim();
+                  const levelLabel = card.cefrLevel?.trim();
+                  const showMetaChips = Boolean(typeLabel || levelLabel);
+                  return (
+                    <li
+                      key={card.id}
+                      className="deck-word-list-item word-row-clickable"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedWordCard(card)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSelectedWordCard(card);
+                        }
+                      }}
+                    >
+                      <div className="deck-word-row">
+                        <div className="deck-word-row-main">
+                          <span className="deck-word-fi">{card.back}</span>
+                          <span className="deck-word-tr">{card.front}</span>
+                          {showMetaChips ? (
+                            <div className="deck-word-row-chips">
+                              {typeLabel ? (
+                                <span className="deck-word-meta-chip deck-word-meta-chip-type">{typeLabel}</span>
+                              ) : null}
+                              {levelLabel ? (
+                                <span className="deck-word-meta-chip deck-word-meta-chip-level">{levelLabel}</span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                        <div className="deck-word-row-trail">
+                          <span className="deck-word-row-chevron" aria-hidden>
+                            ›
+                          </span>
+                          <span className="word-status-pill">{getWordStudyStatus(card)}</span>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

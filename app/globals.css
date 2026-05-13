@@ -180,10 +180,11 @@ button.deck-card-clickable:focus-visible {
 
 .deck-detail-header-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
+  min-width: 0;
 }
 
 .deck-detail-header-body {
@@ -196,6 +197,39 @@ button.deck-card-clickable:focus-visible {
   align-self: flex-start;
   width: auto;
   flex-shrink: 0;
+}
+
+/* Deste detay üst satır: .btn genel width:100% burada iptal; küçük “← Geri” */
+.deck-detail-header-top .deck-detail-back.btn {
+  width: auto;
+  min-width: 0;
+  max-width: fit-content;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  box-shadow: none;
+}
+
+.deck-detail-header-top .deck-detail-back.btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.deck-detail-header-top .deck-detail-actions-study {
+  flex-shrink: 0;
+  margin-left: 0;
+  align-self: center;
 }
 
 .deck-detail-header-main {

@@ -1,6 +1,16 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
+
+const WORD_DETAIL_CREATE_DRAFT_ID = "__word_create_draft__";
 
 type Grade = "correct" | "hard" | "wrong";
 type Tab = "words" | "wordbook" | "flashcard" | "writing" | "add" | "test";
@@ -100,6 +110,8 @@ type Card = {
   /** Birden fazla deste (ileride); yoksa kelime detayında `category` kullanılır */
   decks?: string[];
   cefrLevel?: WordLevel;
+  /** Kullanıcı kartı işareti; ayrıca id `custom-` ile de tespit edilir */
+  source?: "user";
 };
 
 type DeckDetailFilterMode = "any" | "flashcard" | "writing";
@@ -139,6 +151,16 @@ const WORD_FORM_LABELS: Record<keyof WordForms, string> = {
   pluralPartitive: "Çoğul partitif",
 };
 
+function trimWordForms(forms?: WordForms): WordForms | undefined {
+  if (!forms) return undefined;
+  const out: WordForms = {};
+  for (const key of Object.keys(WORD_FORM_LABELS) as (keyof WordForms)[]) {
+    const v = forms[key]?.trim();
+    if (v) out[key] = v;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function renderWordFormsBlock(forms: WordForms | undefined) {
   if (!forms) return <p className="word-detail-empty">Veri yok</p>;
   const entries = (Object.entries(forms) as [keyof WordForms, string | undefined][]).filter(
@@ -157,83 +179,427 @@ function renderWordFormsBlock(forms: WordForms | undefined) {
   );
 }
 
+type WordDetailUiMode = "view" | "create" | "edit";
+
 type WordDetailPageViewProps = {
   card: Card;
   backLabel: string;
   onClose: () => void;
   onDeckChipClick: (deckLabel: string) => void;
+  uiMode: WordDetailUiMode;
+  onDraftChange?: (patch: Partial<Card>) => void;
+  onBeginEdit?: () => void;
+  onCancelEdit?: () => void;
+  onSaveUserWord?: () => void;
+  onDeleteUserWord?: () => void;
+  validationMessage?: string | null;
+  filteredCategorySuggestions: string[];
+  categoryComboOpen: boolean;
+  onCategoryComboOpenChange: (open: boolean) => void;
+  categoryComboWrapRef: RefObject<HTMLDivElement | null>;
 };
 
-function WordDetailPageView({ card, backLabel, onClose, onDeckChipClick }: WordDetailPageViewProps) {
+const WORD_TYPE_TR_TO_ENUM: Record<string, WordType> = {
+  isim: "noun",
+  fiil: "verb",
+  sıfat: "adjective",
+  zarf: "adverb",
+  sayı: "number",
+  kalıp: "phrase",
+};
+
+const USER_WORD_CEFR_OPTIONS: ("" | WordLevel)[] = ["", "A1", "A2", "B1"];
+const USER_WORD_TYPE_TR_OPTIONS = ["", "isim", "fiil", "sıfat", "zarf", "sayı", "kalıp"] as const;
+
+function WordDetailPageView({
+  card,
+  backLabel,
+  onClose,
+  onDeckChipClick,
+  uiMode,
+  onDraftChange,
+  onBeginEdit,
+  onCancelEdit,
+  onSaveUserWord,
+  onDeleteUserWord,
+  validationMessage,
+  filteredCategorySuggestions,
+  categoryComboOpen,
+  onCategoryComboOpenChange,
+  categoryComboWrapRef,
+}: WordDetailPageViewProps) {
   const fc = card.progress.flashcard;
   const wr = card.progress.writing;
+  const isForm = uiMode === "create" || uiMode === "edit";
+  const userWord = isUserCard(card);
+  const seedWord = isSeedCard(card);
+  const showUserToolbar = userWord && !seedWord && uiMode === "view";
   const hasForms =
     !!card.forms && Object.values(card.forms).some((v) => v != null && String(v).trim() !== "");
-  const wordDetailDecks = card.decks?.length ? card.decks : [card.category];
+  const wordDetailDecks = card.decks?.length
+    ? card.decks
+    : card.category?.trim()
+      ? [card.category.trim()]
+      : [];
+
+  const formKeys = Object.keys(WORD_FORM_LABELS) as (keyof WordForms)[];
+
+  function patchForms(key: keyof WordForms, value: string) {
+    const next = { ...(card.forms ?? {}) };
+    const t = value.trim();
+    if (t === "") delete next[key];
+    else next[key] = t;
+    onDraftChange?.({ forms: Object.keys(next).length ? next : undefined });
+  }
+
+  function setExampleSlot(index: number, field: "fi" | "tr" | "source", value: string) {
+    const list = [...(card.examples ?? [])];
+    while (list.length <= index) list.push({ fi: "", tr: "" });
+    const row = { ...list[index]!, [field]: value };
+    list[index] = row;
+    const cleaned = list.filter((ex) => ex.fi.trim() !== "" || ex.tr.trim() !== "" || (ex.source ?? "").trim() !== "");
+    onDraftChange?.({ examples: cleaned.length ? cleaned : undefined });
+  }
+
+  function setSourceSlot(index: number, field: "label" | "url", value: string) {
+    const list = [...(card.sources ?? [])];
+    while (list.length <= index) list.push({ label: "", url: "" });
+    const row = { ...list[index]!, [field]: value };
+    list[index] = row;
+    const cleaned = list.filter((s) => s.label.trim() !== "" || s.url.trim() !== "");
+    onDraftChange?.({ sources: cleaned.length ? cleaned : undefined });
+  }
 
   return (
     <div className="word-detail-page">
-      <div className="word-detail-page-top">
+      <div className="word-detail-page-top word-detail-page-top-row">
         <button type="button" className="btn btn-ghost word-detail-back" onClick={onClose}>
           {backLabel}
         </button>
+        {showUserToolbar ? (
+          <div className="word-detail-user-actions">
+            <button type="button" className="btn btn-primary word-detail-action-btn" onClick={() => onBeginEdit?.()}>
+              Düzenle
+            </button>
+            <button type="button" className="btn btn-danger word-detail-action-btn" onClick={onDeleteUserWord}>
+              Sil
+            </button>
+          </div>
+        ) : null}
+        {isForm ? (
+          <div className="word-detail-user-actions">
+            <button type="button" className="btn btn-ghost word-detail-action-btn" onClick={onCancelEdit}>
+              Vazgeç
+            </button>
+            <button type="button" className="btn btn-primary word-detail-action-btn" onClick={onSaveUserWord}>
+              Kaydet
+            </button>
+          </div>
+        ) : null}
       </div>
 
-      <div className="word-detail-hero mvp-card">
-        <h1 className="word-detail-word">{card.back}</h1>
-        <p className="word-detail-meaning">{card.front}</p>
-        <div className="word-detail-meta">
-          <div className="word-detail-meta-block word-detail-meta-inline">
-            <span className="word-detail-meta-label-inline">Desteler:</span>
-            <div className="word-detail-deck-chips">
-              {wordDetailDecks.map((deck) => (
-                <button
-                  key={deck}
-                  type="button"
-                  className="word-detail-deck-chip"
-                  onClick={() => onDeckChipClick(deck)}
-                >
-                  {deck}
-                </button>
-              ))}
+      {validationMessage ? (
+        <p className="word-detail-validation" role="alert">
+          {validationMessage}
+        </p>
+      ) : null}
+
+      {!isForm ? (
+        <div className="word-detail-hero mvp-card">
+          <h1 className="word-detail-word">{card.back}</h1>
+          <p className="word-detail-meaning">{card.front}</p>
+          <div className="word-detail-meta">
+            <div className="word-detail-meta-block word-detail-meta-inline">
+              <span className="word-detail-meta-label-inline">Desteler:</span>
+              <div className="word-detail-deck-chips">
+                {wordDetailDecks.length > 0 ? (
+                  wordDetailDecks.map((deck) => (
+                    <button
+                      key={deck}
+                      type="button"
+                      className="word-detail-deck-chip"
+                      onClick={() => onDeckChipClick(deck)}
+                    >
+                      {deck}
+                    </button>
+                  ))
+                ) : (
+                  <span className="word-detail-deck-empty">Deste yok</span>
+                )}
+              </div>
+            </div>
+            <div className="word-detail-meta-block word-detail-meta-inline">
+              <span className="word-detail-meta-label-inline">Kelime türü:</span>
+              <span className="word-detail-type-chip">{card.wordTypeTr ?? "Veri yok"}</span>
+            </div>
+            <div className="word-detail-meta-block word-detail-meta-inline">
+              <span className="word-detail-meta-label-inline">Seviye:</span>
+              <span className="word-detail-type-chip word-detail-level-chip">
+                {card.cefrLevel ?? "Veri yok"}
+              </span>
             </div>
           </div>
-          <div className="word-detail-meta-block word-detail-meta-inline">
-            <span className="word-detail-meta-label-inline">Kelime türü:</span>
-            <span className="word-detail-type-chip">{card.wordTypeTr ?? "Veri yok"}</span>
+        </div>
+      ) : (
+        <div className="word-detail-hero mvp-card word-detail-hero-form">
+          <label className="word-detail-field-label" htmlFor="word-detail-fi">
+            Fince kelime <span className="word-detail-req">*</span>
+          </label>
+          <input
+            id="word-detail-fi"
+            className="text-input word-detail-field-input"
+            value={card.back}
+            onChange={(e) => onDraftChange?.({ back: e.target.value })}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <label className="word-detail-field-label" htmlFor="word-detail-tr">
+            Türkçe anlam <span className="word-detail-req">*</span>
+          </label>
+          <input
+            id="word-detail-tr"
+            className="text-input word-detail-field-input"
+            value={card.front}
+            onChange={(e) => onDraftChange?.({ front: e.target.value })}
+            autoComplete="off"
+            spellCheck={false}
+          />
+
+          <label className="word-detail-field-label" htmlFor="word-detail-category">
+            Deste / kategori
+          </label>
+          <div
+            className={`add-category-combobox${categoryComboOpen ? " add-category-combobox--open" : ""}`}
+            ref={categoryComboWrapRef}
+          >
+            <div className="add-category-input-wrap">
+              <input
+                id="word-detail-category"
+                type="text"
+                className="text-input add-category-input"
+                value={card.category}
+                onChange={(e) => {
+                  onDraftChange?.({ category: e.target.value });
+                  onCategoryComboOpenChange(true);
+                }}
+                onFocus={() => onCategoryComboOpenChange(true)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") onCategoryComboOpenChange(false);
+                }}
+                placeholder="İsteğe bağlı"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button
+                type="button"
+                className="add-category-toggle"
+                aria-expanded={categoryComboOpen}
+                aria-controls="word-detail-category-menu"
+                aria-label="Deste önerilerini aç veya kapat"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onCategoryComboOpenChange(!categoryComboOpen)}
+              >
+                {categoryComboOpen ? "▴" : "▾"}
+              </button>
+            </div>
+            {categoryComboOpen ? (
+              <div
+                id="word-detail-category-menu"
+                className="add-category-menu"
+                role="group"
+                aria-label="Deste önerileri"
+              >
+                {filteredCategorySuggestions.length > 0 ? (
+                  filteredCategorySuggestions.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className="add-category-menu-item"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        onDraftChange?.({ category: c });
+                        onCategoryComboOpenChange(false);
+                      }}
+                    >
+                      {c}
+                    </button>
+                  ))
+                ) : (
+                  <p className="add-category-menu-empty">Yeni deste olarak kullanılacak</p>
+                )}
+              </div>
+            ) : null}
           </div>
-          <div className="word-detail-meta-block word-detail-meta-inline">
-            <span className="word-detail-meta-label-inline">Seviye:</span>
-            <span className="word-detail-type-chip word-detail-level-chip">
-              {card.cefrLevel ?? "Veri yok"}
-            </span>
+
+          <div className="word-detail-field-label">Seviye</div>
+          <div className="word-detail-pill-row">
+            {USER_WORD_CEFR_OPTIONS.map((opt) => {
+              const active =
+                opt === ""
+                  ? !card.cefrLevel || String(card.cefrLevel).trim() === ""
+                  : card.cefrLevel === opt;
+              return (
+                <button
+                  key={opt || "none"}
+                  type="button"
+                  className={`word-detail-pill${active ? " word-detail-pill--active" : ""}`}
+                  onClick={() =>
+                    onDraftChange?.({
+                      cefrLevel: opt === "" ? undefined : opt,
+                    })
+                  }
+                >
+                  {opt === "" ? "Veri yok" : opt}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="word-detail-field-label">Kelime türü</div>
+          <div className="word-detail-pill-row">
+            {USER_WORD_TYPE_TR_OPTIONS.map((opt) => {
+              const active =
+                opt === ""
+                  ? !card.wordTypeTr || card.wordTypeTr.trim() === ""
+                  : card.wordTypeTr === opt;
+              return (
+                <button
+                  key={opt || "none"}
+                  type="button"
+                  className={`word-detail-pill${active ? " word-detail-pill--active" : ""}`}
+                  onClick={() => {
+                    if (opt === "") {
+                      onDraftChange?.({ wordTypeTr: undefined, wordType: undefined });
+                    } else {
+                      onDraftChange?.({
+                        wordTypeTr: opt,
+                        wordType: WORD_TYPE_TR_TO_ENUM[opt],
+                      });
+                    }
+                  }}
+                >
+                  {opt === "" ? "Veri yok" : opt}
+                </button>
+              );
+            })}
           </div>
         </div>
-      </div>
+      )}
 
       <section className="word-forms-section word-detail-section">
         <h2 className="word-detail-section-title">Çekimler / Taivutus</h2>
-        {hasForms ? (
-          <div className="word-forms-table">{renderWordFormsBlock(card.forms)}</div>
+        {!isForm ? (
+          hasForms ? (
+            <div className="word-forms-table">{renderWordFormsBlock(card.forms)}</div>
+          ) : (
+            <p className="word-forms-empty word-detail-empty">Veri yok</p>
+          )
         ) : (
-          <p className="word-forms-empty word-detail-empty">Veri yok</p>
+          <div className="word-detail-forms-editor mvp-card">
+            {formKeys.map((key) => (
+              <div key={key} className="word-detail-form-row">
+                <label className="word-detail-mini-label" htmlFor={`wd-form-${key}`}>
+                  {WORD_FORM_LABELS[key]}
+                </label>
+                <input
+                  id={`wd-form-${key}`}
+                  className="text-input word-detail-field-input"
+                  value={card.forms?.[key] ?? ""}
+                  onChange={(e) => patchForms(key, e.target.value)}
+                  autoComplete="off"
+                />
+              </div>
+            ))}
+          </div>
         )}
       </section>
 
       <section className="word-detail-section">
         <h2 className="word-detail-section-title">Örnek Cümleler</h2>
-        {!card.examples || card.examples.length === 0 ? (
-          <p className="word-detail-empty">Veri yok</p>
+        {!isForm ? (
+          !card.examples || card.examples.length === 0 ? (
+            <p className="word-detail-empty">Veri yok</p>
+          ) : (
+            <ul className="word-detail-examples">
+              {card.examples.map((ex, i) => (
+                <li key={i}>
+                  <p className="word-detail-example-fi">{ex.fi}</p>
+                  <p className="word-detail-example-tr">{ex.tr}</p>
+                  {ex.source ? <p className="word-detail-example-src">{ex.source}</p> : null}
+                </li>
+              ))}
+            </ul>
+          )
         ) : (
-          <ul className="word-detail-examples">
-            {card.examples.map((ex, i) => (
-              <li key={i}>
-                <p className="word-detail-example-fi">{ex.fi}</p>
-                <p className="word-detail-example-tr">{ex.tr}</p>
-                {ex.source ? <p className="word-detail-example-src">{ex.source}</p> : null}
-              </li>
+          <div className="word-detail-examples-editor mvp-card">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="word-detail-example-block">
+                <span className="word-detail-example-slot">Örnek {i + 1}</span>
+                <input
+                  className="text-input word-detail-field-input"
+                  placeholder="Fince"
+                  value={card.examples?.[i]?.fi ?? ""}
+                  onChange={(e) => setExampleSlot(i, "fi", e.target.value)}
+                  autoComplete="off"
+                />
+                <input
+                  className="text-input word-detail-field-input"
+                  placeholder="Türkçe"
+                  value={card.examples?.[i]?.tr ?? ""}
+                  onChange={(e) => setExampleSlot(i, "tr", e.target.value)}
+                  autoComplete="off"
+                />
+                <input
+                  className="text-input word-detail-field-input"
+                  placeholder="Kaynak (isteğe bağlı)"
+                  value={card.examples?.[i]?.source ?? ""}
+                  onChange={(e) => setExampleSlot(i, "source", e.target.value)}
+                  autoComplete="off"
+                />
+              </div>
             ))}
-          </ul>
+          </div>
+        )}
+      </section>
+
+      <section className="word-detail-section">
+        <h2 className="word-detail-section-title">Kaynak</h2>
+        {!isForm ? (
+          !card.sources || card.sources.length === 0 ? (
+            <p className="word-detail-empty">Veri yok</p>
+          ) : (
+            <ul className="word-detail-sources">
+              {card.sources.map((s, i) => (
+                <li key={i}>
+                  <a href={s.url} target="_blank" rel="noreferrer">
+                    {s.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : (
+          <div className="word-detail-sources-editor mvp-card">
+            {[0, 1].map((i) => (
+              <div key={i} className="word-detail-example-block">
+                <span className="word-detail-example-slot">Kaynak {i + 1}</span>
+                <input
+                  className="text-input word-detail-field-input"
+                  placeholder="Etiket"
+                  value={card.sources?.[i]?.label ?? ""}
+                  onChange={(e) => setSourceSlot(i, "label", e.target.value)}
+                  autoComplete="off"
+                />
+                <input
+                  className="text-input word-detail-field-input"
+                  placeholder="URL"
+                  value={card.sources?.[i]?.url ?? ""}
+                  onChange={(e) => setSourceSlot(i, "url", e.target.value)}
+                  autoComplete="off"
+                />
+              </div>
+            ))}
+          </div>
         )}
       </section>
 
@@ -332,6 +698,15 @@ const seedCards: Omit<Card, "progress" | "weakModes">[] = [
 ];
 
 const SEED_CATEGORY_SET = new Set(seedCards.map((s) => s.category));
+const SEED_CARD_IDS = new Set(seedCards.map((s) => s.id));
+
+function isUserCard(card: Pick<Card, "id" | "source">): boolean {
+  return card.id.startsWith("custom-") || card.source === "user";
+}
+
+function isSeedCard(card: Pick<Card, "id">): boolean {
+  return SEED_CARD_IDS.has(card.id);
+}
 
 function parseUserDeckNamesFromStorage(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
@@ -521,7 +896,9 @@ function mergeCardsWithSeed(storedCards: Card[]): Card[] {
 
   const seedIds = new Set(seedCards.map((seed) => seed.id));
   const customCards = storedCards.filter(
-    (stored) => !seedIds.has(stored.id) && stored.id.startsWith("custom-"),
+    (stored) =>
+      !seedIds.has(stored.id) &&
+      (stored.id.startsWith("custom-") || (stored as Card).source === "user"),
   );
   return [...mergedSeed, ...customCards];
 }
@@ -747,10 +1124,12 @@ function sortWordbookCards(list: Card[]): Card[] {
 type WordbookWordRowProps = {
   card: Card;
   onOpen: () => void;
+  onOpenEdit?: () => void;
   modeChipLabel?: string;
 };
 
-function WordbookWordRow({ card, onOpen, modeChipLabel }: WordbookWordRowProps) {
+function WordbookWordRow({ card, onOpen, onOpenEdit, modeChipLabel }: WordbookWordRowProps) {
+  const deckLabel = card.category.trim() || "Deste yok";
   return (
     <div
       className="wordbook-row word-row-clickable"
@@ -768,11 +1147,23 @@ function WordbookWordRow({ card, onOpen, modeChipLabel }: WordbookWordRowProps) 
         <span className="wordbook-fi">{card.back}</span>
         <span className="wordbook-tr">{card.front}</span>
         <div className="wordbook-row-chips">
-          <span className="wordbook-chip wordbook-chip-deck">{card.category}</span>
+          <span className="wordbook-chip wordbook-chip-deck">{deckLabel}</span>
           {modeChipLabel ? <span className="wordbook-chip wordbook-chip-mode">{modeChipLabel}</span> : null}
         </div>
       </div>
       <div className="wordbook-row-trail">
+        {onOpenEdit ? (
+          <button
+            type="button"
+            className="btn btn-ghost wordbook-row-edit"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenEdit();
+            }}
+          >
+            Düzenle
+          </button>
+        ) : null}
         <span className="wordbook-row-chevron" aria-hidden>
           ›
         </span>
@@ -1124,17 +1515,22 @@ export default function Home() {
   const [selectedWordCard, setSelectedWordCard] = useState<Card | null>(null);
   const [testSession, setTestSession] = useState<TestSession | null>(null);
   const [mixedStudy, setMixedStudy] = useState<MixedStudyContext | null>(null);
-  const [newFront, setNewFront] = useState("");
-  const [newBack, setNewBack] = useState("");
-  const [newCategory, setNewCategory] = useState("");
+  const [wordDetailUiMode, setWordDetailUiMode] = useState<WordDetailUiMode>("view");
+  const [wordDetailValidation, setWordDetailValidation] = useState<string | null>(null);
+  const [wordDetailEditBaseline, setWordDetailEditBaseline] = useState<Card | null>(null);
+  const [wordDetailCategoryComboOpen, setWordDetailCategoryComboOpen] = useState(false);
   const [newUserDeckName, setNewUserDeckName] = useState("");
   const [userDeckNames, setUserDeckNames] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const writingInputRef = useRef<HTMLInputElement | null>(null);
+  const wordDetailCategoryComboWrapRef = useRef<HTMLDivElement | null>(null);
   const activeMode: ReviewMode = activeTab === "writing" ? "writing" : "flashcard";
 
   const categories = useMemo(() => {
-    const merged = new Set<string>([...cards.map((c) => c.category), ...userDeckNames]);
+    const merged = new Set<string>([
+      ...cards.map((c) => c.category.trim()).filter((c) => c !== ""),
+      ...userDeckNames,
+    ]);
     return Array.from(merged).sort((a, b) => a.localeCompare(b, "tr"));
   }, [cards, userDeckNames]);
 
@@ -1143,12 +1539,23 @@ export default function Home() {
     return Array.from(merged).sort((a, b) => a.localeCompare(b, "tr"));
   }, [userDeckNames]);
 
+  const categoryComboFilterSource = selectedWordCard?.category ?? "";
+  const filteredAddCategorySuggestions = useMemo(() => {
+    const q = categoryComboFilterSource.trim().toLocaleLowerCase("tr-TR");
+    if (!q) return categorySuggestions;
+    return categorySuggestions.filter((c) => c.toLocaleLowerCase("tr-TR").includes(q));
+  }, [categorySuggestions, categoryComboFilterSource]);
+
   const detailWordCard = useMemo(() => {
     if (!selectedWordCard) return null;
+    if (wordDetailUiMode === "create" || wordDetailUiMode === "edit") return selectedWordCard;
     return cards.find((c) => c.id === selectedWordCard.id) ?? selectedWordCard;
-  }, [selectedWordCard, cards]);
+  }, [selectedWordCard, cards, wordDetailUiMode]);
 
   const wordDetailBackLabel = useMemo(() => {
+    if (activeTab === "add" && (wordDetailUiMode === "create" || wordDetailUiMode === "edit")) {
+      return "← Ekle'ye dön";
+    }
     if (activeTab === "wordbook") {
       switch (wordbookView) {
         case "due":
@@ -1166,7 +1573,7 @@ export default function Home() {
       if (activeDeckView) return `← ${activeDeckView} destesine dön`;
     }
     return "← Geri dön";
-  }, [activeTab, activeDeckView, wordbookView]);
+  }, [activeTab, activeDeckView, wordbookView, wordDetailUiMode]);
 
   useEffect(() => {
     setWordbookStudyMenuId(null);
@@ -1226,6 +1633,28 @@ export default function Home() {
       /* ignore */
     }
   }, [hydrated, userDeckNames]);
+
+  useEffect(() => {
+    if (activeTab !== "add" && wordDetailUiMode === "create" && selectedWordCard?.id === WORD_DETAIL_CREATE_DRAFT_ID) {
+      closeWordDetailScreen();
+    }
+  }, [activeTab, wordDetailUiMode, selectedWordCard?.id]);
+
+  useEffect(() => {
+    if (wordDetailUiMode === "view") setWordDetailCategoryComboOpen(false);
+  }, [wordDetailUiMode]);
+
+  useEffect(() => {
+    if (!wordDetailCategoryComboOpen) return;
+    function handlePointerDown(event: PointerEvent) {
+      const el = wordDetailCategoryComboWrapRef.current;
+      if (el && !el.contains(event.target as Node)) {
+        setWordDetailCategoryComboOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [wordDetailCategoryComboOpen]);
 
   const mixedStudyActive =
     mixedStudy != null && (mixedStudy.phase === "flashcard" || mixedStudy.phase === "writing");
@@ -1784,7 +2213,7 @@ export default function Home() {
     setQueueCooldowns({ flashcard: 0, writing: 0 });
     clearWritingSessionState();
     clearFlashcardSessionState();
-    setSelectedWordCard(null);
+    closeWordDetailScreen();
     setStudyScope({ type: "normal" });
     setCurrentIndex(pickNextCardIndex(resetCards, [], 0, selectedCategory, activeMode, { type: "normal" }));
     setIsAnswerVisible(false);
@@ -1792,7 +2221,6 @@ export default function Home() {
     setWritingInput("");
     setPendingWritingReview(null);
     setIsWritingChecked(false);
-    setSelectedWordCard(null);
     setTestSession(null);
     setMixedStudy(null);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(resetCards));
@@ -1979,30 +2407,175 @@ export default function Home() {
     setNewUserDeckName("");
   }
 
-  function handleAddWord() {
-    if (!newFront.trim() || !newBack.trim() || !newCategory.trim()) return;
+  function closeWordDetailScreen() {
+    setSelectedWordCard(null);
+    setWordDetailUiMode("view");
+    setWordDetailValidation(null);
+    setWordDetailEditBaseline(null);
+    setWordDetailCategoryComboOpen(false);
+  }
+
+  function beginCreateWordFromAddTab() {
     const now = Date.now();
-    const cat = newCategory.trim();
-    if (!SEED_CATEGORY_SET.has(cat)) {
-      setUserDeckNames((prev) => (prev.includes(cat) ? prev : [...prev, cat]));
-    }
-    const newCard: Card = {
-      id: `custom-${now}-${Math.random().toString(36).slice(2, 9)}`,
-      front: newFront.trim(),
-      back: newBack.trim(),
-      category: cat,
+    setWordDetailCategoryComboOpen(false);
+    setWordDetailValidation(null);
+    setWordDetailEditBaseline(null);
+    setSelectedWordCard({
+      id: WORD_DETAIL_CREATE_DRAFT_ID,
+      front: "",
+      back: "",
+      category: "",
       progress: {
         flashcard: createInitialProgress(now),
         writing: createInitialProgress(now),
       },
-      weakModes: {
-        flashcard: false,
-        writing: false,
-      },
+      weakModes: { flashcard: false, writing: false },
+      source: "user",
+    });
+    setWordDetailUiMode("create");
+  }
+
+  function beginEditUserWordFromDetail() {
+    if (!selectedWordCard) return;
+    const live = cards.find((c) => c.id === selectedWordCard.id);
+    if (!live || !isUserCard(live) || isSeedCard(live)) return;
+    setWordDetailEditBaseline(structuredClone(live));
+    setSelectedWordCard(structuredClone(live));
+    setWordDetailUiMode("edit");
+    setWordDetailValidation(null);
+  }
+
+  function openUserWordInEditMode(card: Card) {
+    if (!isUserCard(card) || isSeedCard(card)) return;
+    const live = cards.find((c) => c.id === card.id) ?? card;
+    setWordDetailEditBaseline(structuredClone(live));
+    setSelectedWordCard(structuredClone(live));
+    setWordDetailUiMode("edit");
+    setWordDetailValidation(null);
+    setWordDetailCategoryComboOpen(false);
+  }
+
+  function cancelWordDetailForm() {
+    if (wordDetailUiMode === "create") {
+      closeWordDetailScreen();
+      return;
+    }
+    if (wordDetailUiMode === "edit" && selectedWordCard) {
+      const id = selectedWordCard.id;
+      setWordDetailUiMode("view");
+      setWordDetailValidation(null);
+      setWordDetailCategoryComboOpen(false);
+      const nextCard = cards.find((c) => c.id === id) ?? wordDetailEditBaseline;
+      setWordDetailEditBaseline(null);
+      setSelectedWordCard(nextCard);
+    }
+  }
+
+  function saveUserWordFromDetail() {
+    if (!selectedWordCard) return;
+    if (wordDetailUiMode !== "create" && wordDetailUiMode !== "edit") return;
+
+    const back = selectedWordCard.back.trim();
+    const front = selectedWordCard.front.trim();
+    if (!back || !front) {
+      setWordDetailValidation("Fince kelime ve Türkçe anlam zorunludur; boş bırakılamaz.");
+      return;
+    }
+    setWordDetailValidation(null);
+
+    const category = selectedWordCard.category.trim();
+    if (category && !SEED_CATEGORY_SET.has(category)) {
+      setUserDeckNames((prev) => (prev.includes(category) ? prev : [...prev, category]));
+    }
+
+    const forms = trimWordForms(selectedWordCard.forms);
+    const examplesRaw =
+      selectedWordCard.examples
+        ?.map((ex) => ({
+          fi: ex.fi.trim(),
+          tr: ex.tr.trim(),
+          source: ex.source?.trim() || undefined,
+        }))
+        .filter((ex) => ex.fi !== "" || ex.tr !== "" || (ex.source ?? "") !== "") ?? [];
+    const examples = examplesRaw.length > 0 ? examplesRaw : undefined;
+
+    const sourcesRaw =
+      selectedWordCard.sources
+        ?.map((s) => ({ label: s.label.trim(), url: s.url.trim() }))
+        .filter((s) => s.label !== "" || s.url !== "") ?? [];
+    const sources = sourcesRaw.length > 0 ? sourcesRaw : undefined;
+
+    const cefrLevel =
+      selectedWordCard.cefrLevel && String(selectedWordCard.cefrLevel).trim() !== ""
+        ? selectedWordCard.cefrLevel
+        : undefined;
+    const wordTypeTr = selectedWordCard.wordTypeTr?.trim() || undefined;
+    const wordType =
+      wordTypeTr && WORD_TYPE_TR_TO_ENUM[wordTypeTr] ? WORD_TYPE_TR_TO_ENUM[wordTypeTr] : undefined;
+
+    if (wordDetailUiMode === "create") {
+      const now = Date.now();
+      const id = `custom-${now}-${Math.random().toString(36).slice(2, 9)}`;
+      const newCard: Card = {
+        id,
+        front,
+        back,
+        category,
+        progress: {
+          flashcard: createInitialProgress(now),
+          writing: createInitialProgress(now),
+        },
+        weakModes: { flashcard: false, writing: false },
+        source: "user",
+        forms,
+        examples,
+        sources,
+        cefrLevel,
+        wordType,
+        wordTypeTr,
+      };
+      const updatedCards = [...cards, newCard];
+      setCards(updatedCards);
+      setCurrentIndex(
+        pickNextCardIndex(
+          updatedCards,
+          sessionQueues[activeMode],
+          queueCooldowns[activeMode],
+          selectedCategory,
+          activeMode,
+          studyScope,
+        ),
+      );
+      closeWordDetailScreen();
+      return;
+    }
+
+    const id = selectedWordCard.id;
+    const existing = cards.find((c) => c.id === id);
+    if (!existing || !isUserCard(existing) || isSeedCard(existing)) return;
+
+    const updatedCard: Card = {
+      ...existing,
+      front,
+      back,
+      category,
+      forms,
+      examples,
+      sources,
+      cefrLevel,
+      wordType,
+      wordTypeTr,
+      id: existing.id,
+      progress: existing.progress,
+      weakModes: existing.weakModes ?? { flashcard: false, writing: false },
+      source: "user",
     };
 
-    const updatedCards = [...cards, newCard];
+    const updatedCards = cards.map((c) => (c.id === id ? updatedCard : c));
     setCards(updatedCards);
+    setWordDetailUiMode("view");
+    setWordDetailEditBaseline(null);
+    setSelectedWordCard(updatedCard);
     setCurrentIndex(
       pickNextCardIndex(
         updatedCards,
@@ -2013,9 +2586,57 @@ export default function Home() {
         studyScope,
       ),
     );
-    setNewFront("");
-    setNewBack("");
-    setNewCategory("");
+  }
+
+  function deleteUserWordFromDetail() {
+    if (!selectedWordCard) return;
+    const id = selectedWordCard.id;
+    const target = cards.find((c) => c.id === id);
+    if (!target || !isUserCard(target) || isSeedCard(target)) return;
+    if (!window.confirm("Bu kelime silinsin mi? Bu işlem geri alınamaz.")) return;
+
+    const nextSessionQueues = {
+      flashcard: sessionQueues.flashcard.filter((cid) => cid !== id),
+      writing: sessionQueues.writing.filter((cid) => cid !== id),
+    };
+    setSessionQueues(nextSessionQueues);
+
+    setFlashcardSessionCardIds((prev) => prev.filter((cid) => cid !== id));
+    setFlashcardSessionCompletedIds((prev) => prev.filter((cid) => cid !== id));
+    setFlashcardRetryQueue((prev) => prev.filter((cid) => cid !== id));
+    setWritingSessionCardIds((prev) => prev.filter((cid) => cid !== id));
+    setWritingSessionCompletedIds((prev) => prev.filter((cid) => cid !== id));
+    setWritingRetryQueue((prev) => prev.filter((cid) => cid !== id));
+
+    setTestSession((ts) => {
+      if (!ts || !ts.cardIds.includes(id)) return ts;
+      return null;
+    });
+    setMixedStudy((ms) => {
+      if (!ms) return ms;
+      if (ms.cardIds.includes(id) || ms.writingQueueIds.includes(id)) return null;
+      return ms;
+    });
+    setPendingWritingReview((p) => (p?.reviewedCardId === id ? null : p));
+
+    const nextCards = cards.filter((c) => c.id !== id);
+    setCards(nextCards);
+    closeWordDetailScreen();
+
+    setCurrentIndex(
+      pickNextCardIndex(
+        nextCards,
+        nextSessionQueues[activeMode],
+        queueCooldowns[activeMode],
+        selectedCategory,
+        activeMode,
+        studyScope,
+      ),
+    );
+  }
+
+  function patchWordDetailDraft(patch: Partial<Card>) {
+    setSelectedWordCard((prev) => (prev ? { ...prev, ...patch } : prev));
   }
 
   function clearFlashcardSessionState() {
@@ -2136,7 +2757,7 @@ export default function Home() {
     setMixedStudy(null);
     clearWritingSessionState();
     clearFlashcardSessionState();
-    setSelectedWordCard(null);
+    closeWordDetailScreen();
     setDeckSearchQuery("");
     setDeckFilters(INITIAL_DECK_FILTERS);
     setDeckFilterPanelOpen(false);
@@ -2165,7 +2786,7 @@ export default function Home() {
   }
 
   function navigateToDeckFromWordDetail(deckLabel: string) {
-    setSelectedWordCard(null);
+    closeWordDetailScreen();
     setActiveTab("words");
     setDeckSearchQuery("");
     setDeckFilters(INITIAL_DECK_FILTERS);
@@ -2184,7 +2805,7 @@ export default function Home() {
     setMixedStudy(null);
     clearWritingSessionState();
     clearFlashcardSessionState();
-    setSelectedWordCard(null);
+    closeWordDetailScreen();
     setIsAnswerVisible(false);
     setWritingFeedback(null);
     setWritingInput("");
@@ -2209,7 +2830,7 @@ export default function Home() {
     setMixedStudy(null);
     clearWritingSessionState();
     clearFlashcardSessionState();
-    setSelectedWordCard(null);
+    closeWordDetailScreen();
     setIsAnswerVisible(false);
     setWritingFeedback(null);
     setWritingInput("");
@@ -2300,7 +2921,7 @@ export default function Home() {
     if (ids.length === 0) return;
     setStudyMenuOpen(false);
     setDeckFilterPanelOpen(false);
-    setSelectedWordCard(null);
+    closeWordDetailScreen();
     setMixedStudy(null);
     setTestSession({
       isActive: true,
@@ -2866,8 +3487,25 @@ export default function Home() {
             <WordDetailPageView
               card={detailWordCard}
               backLabel={wordDetailBackLabel}
-              onClose={() => setSelectedWordCard(null)}
+              onClose={() => {
+                if (wordDetailUiMode === "create" || wordDetailUiMode === "edit") {
+                  cancelWordDetailForm();
+                } else {
+                  closeWordDetailScreen();
+                }
+              }}
               onDeckChipClick={navigateToDeckFromWordDetail}
+              uiMode={wordDetailUiMode}
+              onDraftChange={patchWordDetailDraft}
+              onBeginEdit={beginEditUserWordFromDetail}
+              onCancelEdit={cancelWordDetailForm}
+              onSaveUserWord={saveUserWordFromDetail}
+              onDeleteUserWord={deleteUserWordFromDetail}
+              validationMessage={wordDetailValidation}
+              filteredCategorySuggestions={filteredAddCategorySuggestions}
+              categoryComboOpen={wordDetailCategoryComboOpen}
+              onCategoryComboOpenChange={setWordDetailCategoryComboOpen}
+              categoryComboWrapRef={wordDetailCategoryComboWrapRef}
             />
           ) : (
             <>
@@ -3345,6 +3983,18 @@ export default function Home() {
                           ) : null}
                         </div>
                         <div className="deck-word-row-trail">
+                          {isUserCard(card) && !isSeedCard(card) ? (
+                            <button
+                              type="button"
+                              className="btn btn-ghost deck-word-row-edit"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openUserWordInEditMode(card);
+                              }}
+                            >
+                              Düzenle
+                            </button>
+                          ) : null}
                           <span className="deck-word-row-chevron" aria-hidden>
                             ›
                           </span>
@@ -3366,8 +4016,25 @@ export default function Home() {
             <WordDetailPageView
               card={detailWordCard}
               backLabel={wordDetailBackLabel}
-              onClose={() => setSelectedWordCard(null)}
+              onClose={() => {
+                if (wordDetailUiMode === "create" || wordDetailUiMode === "edit") {
+                  cancelWordDetailForm();
+                } else {
+                  closeWordDetailScreen();
+                }
+              }}
               onDeckChipClick={navigateToDeckFromWordDetail}
+              uiMode={wordDetailUiMode}
+              onDraftChange={patchWordDetailDraft}
+              onBeginEdit={beginEditUserWordFromDetail}
+              onCancelEdit={cancelWordDetailForm}
+              onSaveUserWord={saveUserWordFromDetail}
+              onDeleteUserWord={deleteUserWordFromDetail}
+              validationMessage={wordDetailValidation}
+              filteredCategorySuggestions={filteredAddCategorySuggestions}
+              categoryComboOpen={wordDetailCategoryComboOpen}
+              onCategoryComboOpenChange={setWordDetailCategoryComboOpen}
+              categoryComboWrapRef={wordDetailCategoryComboWrapRef}
             />
           ) : (
             <>
@@ -3562,10 +4229,12 @@ export default function Home() {
                                       <li key={card.id} className="wordbook-list-item">
                                         {showGroup && (
                                           <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
-                                            <span className="wordbook-group-title">{card.category}</span>
+                                            <span className="wordbook-group-title">
+                                              {card.category.trim() || "Deste yok"}
+                                            </span>
                                             <div className="wordbook-group-actions wordbook-category-actions">
                                               <WordbookStudyMenu
-                                                menuId={`due-fl-${card.category}`}
+                                                menuId={`due-fl-${card.id}`}
                                                 openMenuId={wordbookStudyMenuId}
                                                 onOpenChange={setWordbookStudyMenuId}
                                                 allowWriting={false}
@@ -3583,6 +4252,11 @@ export default function Home() {
                                           card={card}
                                           modeChipLabel="Flashcard"
                                           onOpen={() => setSelectedWordCard(card)}
+                                          onOpenEdit={
+                                            isUserCard(card) && !isSeedCard(card)
+                                              ? () => openUserWordInEditMode(card)
+                                              : undefined
+                                          }
                                         />
                                       </li>
                                     );
@@ -3632,10 +4306,12 @@ export default function Home() {
                                       <li key={card.id} className="wordbook-list-item">
                                         {showGroup && (
                                           <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
-                                            <span className="wordbook-group-title">{card.category}</span>
+                                            <span className="wordbook-group-title">
+                                              {card.category.trim() || "Deste yok"}
+                                            </span>
                                             <div className="wordbook-group-actions wordbook-category-actions">
                                               <WordbookStudyMenu
-                                                menuId={`due-wr-${card.category}`}
+                                                menuId={`due-wr-${card.id}`}
                                                 openMenuId={wordbookStudyMenuId}
                                                 onOpenChange={setWordbookStudyMenuId}
                                                 allowFlashcard={false}
@@ -3653,6 +4329,11 @@ export default function Home() {
                                           card={card}
                                           modeChipLabel="Yazma"
                                           onOpen={() => setSelectedWordCard(card)}
+                                          onOpenEdit={
+                                            isUserCard(card) && !isSeedCard(card)
+                                              ? () => openUserWordInEditMode(card)
+                                              : undefined
+                                          }
                                         />
                                       </li>
                                     );
@@ -3700,10 +4381,10 @@ export default function Home() {
                       <li key={card.id} className="wordbook-list-item">
                         {showGroup && wordbookView === "today" && (
                           <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
-                            <span className="wordbook-group-title">{card.category}</span>
+                            <span className="wordbook-group-title">{card.category.trim() || "Deste yok"}</span>
                             <div className="wordbook-group-actions wordbook-category-actions">
                               <WordbookStudyMenu
-                                menuId={`today-cat-${card.category}`}
+                                menuId={`today-cat-${card.id}`}
                                 openMenuId={wordbookStudyMenuId}
                                 onOpenChange={setWordbookStudyMenuId}
                                 triggerLabel="Çalış"
@@ -3715,10 +4396,10 @@ export default function Home() {
                         )}
                         {showGroup && wordbookView === "all" && (
                           <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
-                            <span className="wordbook-group-title">{card.category}</span>
+                            <span className="wordbook-group-title">{card.category.trim() || "Deste yok"}</span>
                             <div className="wordbook-group-actions wordbook-category-actions">
                               <WordbookStudyMenu
-                                menuId={`all-cat-${card.category}`}
+                                menuId={`all-cat-${card.id}`}
                                 openMenuId={wordbookStudyMenuId}
                                 onOpenChange={setWordbookStudyMenuId}
                                 triggerLabel="Çalış"
@@ -3728,7 +4409,15 @@ export default function Home() {
                             </div>
                           </div>
                         )}
-                        <WordbookWordRow card={card} onOpen={() => setSelectedWordCard(card)} />
+                        <WordbookWordRow
+                          card={card}
+                          onOpen={() => setSelectedWordCard(card)}
+                          onOpenEdit={
+                            isUserCard(card) && !isSeedCard(card)
+                              ? () => openUserWordInEditMode(card)
+                              : undefined
+                          }
+                        />
                       </li>
                     );
                   })}
@@ -3925,7 +4614,34 @@ export default function Home() {
           </article>
         )}
 
-        {activeTab === "add" && (
+        {activeTab === "add" &&
+          selectedWordCard &&
+          detailWordCard &&
+          (wordDetailUiMode === "create" || wordDetailUiMode === "edit") ? (
+            <WordDetailPageView
+              card={detailWordCard}
+              backLabel={wordDetailBackLabel}
+              onClose={() => {
+                if (wordDetailUiMode === "create" || wordDetailUiMode === "edit") {
+                  cancelWordDetailForm();
+                } else {
+                  closeWordDetailScreen();
+                }
+              }}
+              onDeckChipClick={navigateToDeckFromWordDetail}
+              uiMode={wordDetailUiMode}
+              onDraftChange={patchWordDetailDraft}
+              onBeginEdit={beginEditUserWordFromDetail}
+              onCancelEdit={cancelWordDetailForm}
+              onSaveUserWord={saveUserWordFromDetail}
+              onDeleteUserWord={deleteUserWordFromDetail}
+              validationMessage={wordDetailValidation}
+              filteredCategorySuggestions={filteredAddCategorySuggestions}
+              categoryComboOpen={wordDetailCategoryComboOpen}
+              onCategoryComboOpenChange={setWordDetailCategoryComboOpen}
+              categoryComboWrapRef={wordDetailCategoryComboWrapRef}
+            />
+          ) : activeTab === "add" ? (
           <div className="add-tab-page">
             <article className="mvp-card mvp-add-card">
               <div className="card-meta">
@@ -3960,62 +4676,16 @@ export default function Home() {
             <article className="mvp-card mvp-add-card">
               <div className="card-meta">
                 <span>Kelime Ekle</span>
-                <span>Yeni kart hem Flashcard hem Yazma Pratiği için kullanılacak</span>
+                <span>Yeni kart hem Flashcard hem Yazma Pratiği için kullanılacak. Kelime detayından tüm alanları doldurabilirsin.</span>
               </div>
-
-              <label className="card-label" htmlFor="new-front">
-                Türkçe anlam
-              </label>
-              <input
-                id="new-front"
-                className="text-input"
-                value={newFront}
-                onChange={(event) => setNewFront(event.target.value)}
-                placeholder="Örn: randevu"
-              />
-
-              <label className="card-label" htmlFor="new-back">
-                Fince cevap
-              </label>
-              <input
-                id="new-back"
-                className="text-input"
-                value={newBack}
-                onChange={(event) => setNewBack(event.target.value)}
-                placeholder="Örn: ajanvaraus"
-              />
-
-              <label className="card-label" htmlFor="new-category">
-                Kategori / deste adı
-              </label>
-              <input
-                id="new-category"
-                className="text-input"
-                value={newCategory}
-                onChange={(event) => setNewCategory(event.target.value)}
-                placeholder="Örn: Sağlık veya kendi desten"
-                list="add-category-suggestions"
-                autoComplete="off"
-              />
-              <datalist id="add-category-suggestions">
-                {categorySuggestions.map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
-
-              <div className="action-row">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleAddWord}
-                  disabled={!newFront.trim() || !newBack.trim() || !newCategory.trim()}
-                >
-                  Kelimeyi Kaydet
+              <div className="action-row add-tab-new-word-row">
+                <button type="button" className="btn btn-primary" onClick={beginCreateWordFromAddTab}>
+                  Yeni Kelime Ekle
                 </button>
               </div>
             </article>
           </div>
-        )}
+        ) : null}
 
         <div className="footer-row">
           <button type="button" className="btn btn-ghost" onClick={resetProgress}>

@@ -106,6 +106,131 @@ body {
   margin-top: 0;
 }
 
+/* Ekle sekmesi: kategori/deste — premium combobox (Çalış menüsü dilinde, native datalist yok) */
+.add-tab-page .mvp-add-card {
+  overflow: visible;
+}
+
+.add-category-combobox {
+  position: relative;
+  z-index: 6;
+  width: 100%;
+  max-width: 100%;
+  isolation: isolate;
+}
+
+.add-category-combobox--open {
+  z-index: 60;
+}
+
+.add-category-input-wrap {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.add-category-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.add-category-toggle {
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: #475569;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  transition:
+    border-color 0.12s ease,
+    background-color 0.12s ease,
+    color 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.add-category-toggle:hover {
+  border-color: #818cf8;
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.add-category-toggle:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 1px;
+}
+
+.add-category-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: min(280px, 52vh);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(99, 102, 241, 0.06);
+}
+
+.add-category-menu-item {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  margin: 0;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #334155;
+  text-align: left;
+  cursor: pointer;
+  word-break: break-word;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.add-category-menu-item:hover {
+  background: rgba(99, 102, 241, 0.09);
+  color: #1e293b;
+}
+
+.add-category-menu-item:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 1px;
+}
+
+.add-category-menu-empty {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: #64748b;
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -868,10 +993,19 @@ button.deck-card-clickable:focus-visible {
 .deck-word-row-trail {
   flex: 0 0 auto;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  max-width: min(200px, 38%);
+  max-width: min(240px, 42%);
+}
+
+.deck-word-row-edit {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  min-height: 28px;
 }
 
 .deck-word-row-chevron {
@@ -1341,10 +1475,19 @@ button.deck-card-clickable:focus-visible {
 .wordbook-row-trail {
   flex: 0 0 auto;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  max-width: min(200px, 40%);
+  max-width: min(280px, 48%);
+}
+
+.wordbook-row-edit {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  min-height: 28px;
 }
 
 .wordbook-row-chevron {
@@ -1647,6 +1790,10 @@ button.deck-card-clickable:focus-visible {
     padding-right: 2px;
   }
 
+  .deck-word-row-trail .deck-word-row-edit {
+    order: 0;
+  }
+
   .deck-word-row-trail .word-status-pill {
     order: 1;
   }
@@ -1671,6 +1818,10 @@ button.deck-card-clickable:focus-visible {
     margin: 4px -2px 0;
     padding-left: 2px;
     padding-right: 2px;
+  }
+
+  .wordbook-row-trail .wordbook-row-edit {
+    order: 0;
   }
 
   .wordbook-row-trail .word-status-pill {
@@ -1768,6 +1919,133 @@ button.deck-card-clickable:focus-visible {
 
 .word-detail-page-top {
   margin-bottom: 12px;
+}
+
+.word-detail-page-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.word-detail-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.word-detail-action-btn {
+  min-height: 36px;
+}
+
+.word-detail-validation {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.9rem;
+}
+
+.word-detail-hero-form .word-detail-field-label {
+  display: block;
+  margin: 14px 0 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.word-detail-hero-form .word-detail-field-label:first-of-type {
+  margin-top: 0;
+}
+
+.word-detail-req {
+  color: #dc2626;
+  font-weight: 800;
+}
+
+.word-detail-field-input {
+  width: 100%;
+}
+
+.word-detail-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.word-detail-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.word-detail-pill:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.word-detail-pill--active {
+  background: #eef2ff;
+  border-color: #818cf8;
+  color: #312e81;
+}
+
+.word-detail-deck-empty {
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+.word-detail-forms-editor,
+.word-detail-examples-editor,
+.word-detail-sources-editor {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.word-detail-form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.word-detail-mini-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.word-detail-example-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.word-detail-example-slot {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.add-tab-new-word-row {
+  margin-top: 4px;
 }
 
 .word-detail-back {

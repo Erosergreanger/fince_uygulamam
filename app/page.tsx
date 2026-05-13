@@ -1,0 +1,3296 @@
+"use client";
+
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+
+type Grade = "correct" | "hard" | "wrong";
+type Tab = "words" | "wordbook" | "flashcard" | "writing" | "add" | "test";
+type TestDirection = "fi-to-tr" | "tr-to-fi";
+
+type TestSession = {
+  isActive: boolean;
+  category: string | "all";
+  direction: TestDirection | null;
+  cardIds: string[];
+  currentIndex: number;
+  /** Mevcut soru için bir kez üretilen şıklar; cevap seçilince değişmez. */
+  currentOptions: string[];
+  selectedAnswer: string | null;
+  isAnswered: boolean;
+  correctCount: number;
+  wrongCardIds: string[];
+  isComplete: boolean;
+};
+
+type MixedStudyPhase = "flashcard" | "writing" | "complete";
+
+type MixedStudyContext = {
+  phase: MixedStudyPhase;
+  cardIds: string[];
+  batchIndex: number;
+  batchSize: number;
+  flashcardIndex: number;
+  writingQueueIds: string[];
+  returnCategory: string | "all";
+};
+type WordbookView = "home" | "due" | "today" | "all";
+type AnswerResult = "exact" | "accepted" | "almost" | "confused" | "wrong";
+type ReviewMode = "flashcard" | "writing";
+type StudyScope =
+  | { type: "normal" }
+  | { type: "wordbook-due"; category?: string }
+  | { type: "wordbook-today"; category?: string }
+  | { type: "wordbook-all"; category?: string };
+
+type WordType = "noun" | "verb" | "adjective" | "adverb" | "number" | "phrase" | "other";
+
+type WordLevel = "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+
+type WordForms = {
+  nominative?: string;
+  genitive?: string;
+  partitive?: string;
+  inessive?: string;
+  elative?: string;
+  illative?: string;
+  adessive?: string;
+  ablative?: string;
+  allative?: string;
+  pluralPartitive?: string;
+};
+
+type WordExample = {
+  fi: string;
+  tr: string;
+  source?: string;
+};
+
+type WordSource = {
+  label: string;
+  url: string;
+};
+
+type ModeProgress = {
+  interval: number;
+  ease: number;
+  dueDate: number;
+  mistakeCount: number;
+  lastReviewedAt: number | null;
+  reviewCount?: number;
+};
+
+type Card = {
+  id: string;
+  front: string;
+  back: string;
+  category: string;
+  progress: {
+    flashcard: ModeProgress;
+    writing: ModeProgress;
+  };
+  weakModes?: {
+    flashcard: boolean;
+    writing: boolean;
+  };
+  confusionSet?: { value: string; feedback: string }[];
+  wordType?: WordType;
+  wordTypeTr?: string;
+  forms?: WordForms;
+  examples?: WordExample[];
+  sources?: WordSource[];
+  /** Birden fazla deste (ileride); yoksa kelime detayında `category` kullanılır */
+  decks?: string[];
+  cefrLevel?: WordLevel;
+};
+
+const WORD_FORM_LABELS: Record<keyof WordForms, string> = {
+  nominative: "Nominatif",
+  genitive: "Genitif",
+  partitive: "Partitif",
+  inessive: "İnessif",
+  elative: "Elatif",
+  illative: "İllatif",
+  adessive: "Adessif",
+  ablative: "Ablatif",
+  allative: "Allatif",
+  pluralPartitive: "Çoğul partitif",
+};
+
+function renderWordFormsBlock(forms: WordForms | undefined) {
+  if (!forms) return <p className="word-detail-empty">Veri yok</p>;
+  const entries = (Object.entries(forms) as [keyof WordForms, string | undefined][]).filter(
+    ([, v]) => v != null && String(v).trim() !== "",
+  );
+  if (entries.length === 0) return <p className="word-detail-empty">Veri yok</p>;
+  return (
+    <dl className="word-detail-grid word-detail-forms">
+      {entries.map(([key, val]) => (
+        <Fragment key={key}>
+          <dt>{WORD_FORM_LABELS[key]}</dt>
+          <dd>{val}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
+type WordDetailPageViewProps = {
+  card: Card;
+  backLabel: string;
+  onClose: () => void;
+  onDeckChipClick: (deckLabel: string) => void;
+};
+
+function WordDetailPageView({ card, backLabel, onClose, onDeckChipClick }: WordDetailPageViewProps) {
+  const fc = card.progress.flashcard;
+  const wr = card.progress.writing;
+  const hasForms =
+    !!card.forms && Object.values(card.forms).some((v) => v != null && String(v).trim() !== "");
+  const wordDetailDecks = card.decks?.length ? card.decks : [card.category];
+
+  return (
+    <div className="word-detail-page">
+      <div className="word-detail-page-top">
+        <button type="button" className="btn btn-ghost word-detail-back" onClick={onClose}>
+          {backLabel}
+        </button>
+      </div>
+
+      <div className="word-detail-hero mvp-card">
+        <h1 className="word-detail-word">{card.back}</h1>
+        <p className="word-detail-meaning">{card.front}</p>
+        <div className="word-detail-meta">
+          <div className="word-detail-meta-block word-detail-meta-inline">
+            <span className="word-detail-meta-label-inline">Desteler:</span>
+            <div className="word-detail-deck-chips">
+              {wordDetailDecks.map((deck) => (
+                <button
+                  key={deck}
+                  type="button"
+                  className="word-detail-deck-chip"
+                  onClick={() => onDeckChipClick(deck)}
+                >
+                  {deck}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="word-detail-meta-block word-detail-meta-inline">
+            <span className="word-detail-meta-label-inline">Kelime türü:</span>
+            <span className="word-detail-type-chip">{card.wordTypeTr ?? "Veri yok"}</span>
+          </div>
+          <div className="word-detail-meta-block word-detail-meta-inline">
+            <span className="word-detail-meta-label-inline">Seviye:</span>
+            <span className="word-detail-type-chip word-detail-level-chip">
+              {card.cefrLevel ?? "Veri yok"}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <section className="word-forms-section word-detail-section">
+        <h2 className="word-detail-section-title">Çekimler / Taivutus</h2>
+        {hasForms ? (
+          <div className="word-forms-table">{renderWordFormsBlock(card.forms)}</div>
+        ) : (
+          <p className="word-forms-empty word-detail-empty">Veri yok</p>
+        )}
+      </section>
+
+      <section className="word-detail-section">
+        <h2 className="word-detail-section-title">Örnek Cümleler</h2>
+        {!card.examples || card.examples.length === 0 ? (
+          <p className="word-detail-empty">Veri yok</p>
+        ) : (
+          <ul className="word-detail-examples">
+            {card.examples.map((ex, i) => (
+              <li key={i}>
+                <p className="word-detail-example-fi">{ex.fi}</p>
+                <p className="word-detail-example-tr">{ex.tr}</p>
+                {ex.source ? <p className="word-detail-example-src">{ex.source}</p> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <div className="word-detail-cards">
+        <article className="word-detail-status-card mvp-card">
+          <h2 className="word-detail-section-title">Flashcard durumu</h2>
+          <div className="word-detail-status-rows">
+            <div className="word-detail-status-row">
+              <span className="word-detail-status-label">Son tekrar</span>
+              <span className="word-detail-status-value">{formatDateTime(fc.lastReviewedAt)}</span>
+            </div>
+            <div className="word-detail-status-row">
+              <span className="word-detail-status-label">Sıradaki tekrar</span>
+              <span className="word-detail-status-value">{formatDateTime(fc.dueDate)}</span>
+            </div>
+            <div className="word-detail-status-row">
+              <span className="word-detail-status-label">Hata sayısı</span>
+              <span className="word-detail-status-value">{fc.mistakeCount}</span>
+            </div>
+          </div>
+        </article>
+        <article className="word-detail-status-card mvp-card">
+          <h2 className="word-detail-section-title">Yazma durumu</h2>
+          <div className="word-detail-status-rows">
+            <div className="word-detail-status-row">
+              <span className="word-detail-status-label">Son tekrar</span>
+              <span className="word-detail-status-value">{formatDateTime(wr.lastReviewedAt)}</span>
+            </div>
+            <div className="word-detail-status-row">
+              <span className="word-detail-status-label">Sıradaki tekrar</span>
+              <span className="word-detail-status-value">{formatDateTime(wr.dueDate)}</span>
+            </div>
+            <div className="word-detail-status-row">
+              <span className="word-detail-status-label">Hata sayısı</span>
+              <span className="word-detail-status-value">{wr.mistakeCount}</span>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  );
+}
+
+const STORAGE_KEY = "flashcard-mvp-v2";
+const DAY = 24 * 60 * 60 * 1000;
+
+const seedCards: Omit<Card, "progress" | "weakModes">[] = [
+  { id: "home-1", front: "oda", back: "huone", category: "Ev", wordType: "noun", wordTypeTr: "isim", cefrLevel: "A1" },
+  { id: "home-2", front: "mutfak", back: "keittiö", category: "Ev", wordType: "noun", wordTypeTr: "isim" },
+  { id: "home-3", front: "kapı", back: "ovi", category: "Ev", wordType: "noun", wordTypeTr: "isim" },
+  { id: "home-4", front: "pencere", back: "ikkuna", category: "Ev", wordType: "noun", wordTypeTr: "isim" },
+  { id: "home-5", front: "masa", back: "pöytä", category: "Ev", wordType: "noun", wordTypeTr: "isim" },
+  { id: "home-6", front: "sandalye", back: "tuoli", category: "Ev", wordType: "noun", wordTypeTr: "isim" },
+  { id: "home-7", front: "yatak", back: "sänky", category: "Ev", wordType: "noun", wordTypeTr: "isim" },
+  { id: "home-8", front: "lamba", back: "lamppu", category: "Ev", wordType: "noun", wordTypeTr: "isim" },
+  { id: "home-9", front: "kanepe", back: "sohva", category: "Ev", wordType: "noun", wordTypeTr: "isim" },
+  { id: "home-10", front: "halı", back: "matto", category: "Ev", wordType: "noun", wordTypeTr: "isim" },
+  { id: "health-1", front: "doktor", back: "lääkäri", category: "Sağlık", wordType: "noun", wordTypeTr: "isim", cefrLevel: "A1" },
+  { id: "health-2", front: "hastane", back: "sairaala", category: "Sağlık", wordType: "noun", wordTypeTr: "isim" },
+  { id: "health-3", front: "ilaç", back: "lääke", category: "Sağlık", wordType: "noun", wordTypeTr: "isim" },
+  { id: "health-4", front: "ağrı", back: "kipu", category: "Sağlık", wordType: "noun", wordTypeTr: "isim" },
+  { id: "health-5", front: "ateş", back: "kuume", category: "Sağlık", wordType: "noun", wordTypeTr: "isim" },
+  { id: "health-6", front: "baş", back: "pää", category: "Sağlık", wordType: "noun", wordTypeTr: "isim" },
+  { id: "health-7", front: "karın", back: "vatsa", category: "Sağlık", wordType: "noun", wordTypeTr: "isim" },
+  { id: "health-8", front: "kan", back: "veri", category: "Sağlık", wordType: "noun", wordTypeTr: "isim" },
+  { id: "health-9", front: "yardım", back: "apu", category: "Sağlık", wordType: "noun", wordTypeTr: "isim" },
+  {
+    id: "health-10",
+    front: "randevu / zaman",
+    back: "aika",
+    category: "Sağlık",
+    wordType: "noun",
+    wordTypeTr: "isim",
+  },
+  { id: "daily-1", front: "bugün", back: "tänään", category: "Günlük Hayat", wordType: "adverb", wordTypeTr: "zarf" },
+  { id: "daily-2", front: "yarın", back: "huomenna", category: "Günlük Hayat", wordType: "adverb", wordTypeTr: "zarf" },
+  { id: "daily-3", front: "dün", back: "eilen", category: "Günlük Hayat", wordType: "adverb", wordTypeTr: "zarf" },
+  { id: "daily-4", front: "kahve", back: "kahvi", category: "Günlük Hayat", wordType: "noun", wordTypeTr: "isim" },
+  { id: "daily-5", front: "su", back: "vesi", category: "Günlük Hayat", wordType: "noun", wordTypeTr: "isim" },
+  { id: "daily-6", front: "yemek", back: "ruoka", category: "Günlük Hayat", wordType: "noun", wordTypeTr: "isim" },
+  { id: "daily-7", front: "mağaza / market", back: "kauppa", category: "Günlük Hayat", wordType: "noun", wordTypeTr: "isim" },
+  { id: "daily-8", front: "iş", back: "työ", category: "Günlük Hayat", wordType: "noun", wordTypeTr: "isim" },
+  { id: "daily-9", front: "okul", back: "koulu", category: "Günlük Hayat", wordType: "noun", wordTypeTr: "isim" },
+  { id: "daily-10", front: "arkadaş", back: "ystävä", category: "Günlük Hayat", wordType: "noun", wordTypeTr: "isim" },
+  { id: "numbers-1", front: "bir", back: "yksi", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
+  { id: "numbers-2", front: "iki", back: "kaksi", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
+  { id: "numbers-3", front: "üç", back: "kolme", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
+  { id: "numbers-4", front: "dört", back: "neljä", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
+  { id: "numbers-5", front: "beş", back: "viisi", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
+  { id: "numbers-6", front: "altı", back: "kuusi", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
+  { id: "numbers-7", front: "yedi", back: "seitsemän", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
+  { id: "numbers-8", front: "sekiz", back: "kahdeksan", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
+  { id: "numbers-9", front: "dokuz", back: "yhdeksän", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
+  { id: "numbers-10", front: "on", back: "kymmenen", category: "Sayılar", wordType: "number", wordTypeTr: "sayı" },
+];
+
+function isValidCard(value: unknown): value is Card {
+  if (!value || typeof value !== "object") return false;
+  const card = value as Partial<Card>;
+  const hasProgress =
+    !!card.progress &&
+    typeof card.progress === "object" &&
+    !!card.progress.flashcard &&
+    !!card.progress.writing;
+
+  const isModeProgress = (progress: unknown) => {
+    if (!progress || typeof progress !== "object") return false;
+    const p = progress as Partial<ModeProgress>;
+    return (
+      typeof p.interval === "number" &&
+      Number.isFinite(p.interval) &&
+      typeof p.ease === "number" &&
+      Number.isFinite(p.ease) &&
+      typeof p.dueDate === "number" &&
+      Number.isFinite(p.dueDate) &&
+      typeof p.mistakeCount === "number" &&
+      Number.isFinite(p.mistakeCount) &&
+      (typeof p.lastReviewedAt === "number" || p.lastReviewedAt === null)
+    );
+  };
+
+  if (
+    !(
+      typeof card.id === "string" &&
+      typeof card.front === "string" &&
+      typeof card.back === "string" &&
+      typeof card.category === "string" &&
+      hasProgress
+    )
+  ) {
+    return false;
+  }
+  const prog = card.progress!;
+  return (
+    isModeProgress(prog.flashcard) &&
+    isModeProgress(prog.writing) &&
+    (card.confusionSet === undefined ||
+      (Array.isArray(card.confusionSet) &&
+        card.confusionSet.every(
+          (item) =>
+            item &&
+            typeof item === "object" &&
+            typeof item.value === "string" &&
+            typeof item.feedback === "string",
+        )))
+  );
+}
+
+function patchWeakModes(card: Card, mode: ReviewMode, flag: boolean) {
+  return {
+    flashcard: mode === "flashcard" ? flag : (card.weakModes?.flashcard ?? false),
+    writing: mode === "writing" ? flag : (card.weakModes?.writing ?? false),
+  };
+}
+
+function createInitialProgress(now = Date.now()): ModeProgress {
+  return {
+    interval: 1,
+    ease: 2.5,
+    dueDate: now,
+    mistakeCount: 0,
+    lastReviewedAt: null,
+  };
+}
+
+function createInitialCards(): Card[] {
+  const now = Date.now();
+  return seedCards.map((card) => ({
+    ...card,
+    progress: {
+      flashcard: createInitialProgress(now),
+      writing: createInitialProgress(now),
+    },
+    weakModes: {
+      flashcard: false,
+      writing: false,
+    },
+  }));
+}
+
+function migrateLegacyCard(value: unknown): Card | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (
+    typeof raw.id !== "string" ||
+    typeof raw.front !== "string" ||
+    typeof raw.back !== "string" ||
+    typeof raw.category !== "string"
+  ) {
+    return null;
+  }
+
+  if (isValidCard(raw)) {
+    return raw;
+  }
+
+  const legacyInterval = typeof raw.interval === "number" ? raw.interval : 1;
+  const legacyEase = typeof raw.ease === "number" ? raw.ease : 2.5;
+  const legacyDueDate = typeof raw.dueDate === "number" ? raw.dueDate : Date.now();
+  const legacyMistakeCount = typeof raw.mistakeCount === "number" ? raw.mistakeCount : 0;
+  const legacyLastReviewedAt =
+    typeof raw.lastReviewedAt === "number" || raw.lastReviewedAt === null ? (raw.lastReviewedAt as number | null) : null;
+
+  return {
+    id: raw.id,
+    front: raw.front,
+    back: raw.back,
+    category: raw.category,
+    confusionSet: Array.isArray(raw.confusionSet)
+      ? (raw.confusionSet as { value: string; feedback: string }[])
+      : undefined,
+    progress: {
+      flashcard: {
+        interval: legacyInterval,
+        ease: legacyEase,
+        dueDate: legacyDueDate,
+        mistakeCount: legacyMistakeCount,
+        lastReviewedAt: legacyLastReviewedAt,
+      },
+      writing: createInitialProgress(),
+    },
+    weakModes: {
+      flashcard: false,
+      writing: false,
+    },
+  };
+}
+
+function mergeCardsWithSeed(storedCards: Card[]): Card[] {
+  const storedMap = new Map(storedCards.map((card) => [card.id, card]));
+  const now = Date.now();
+
+  const mergedSeed = seedCards.map((seed) => {
+    const existing = storedMap.get(seed.id);
+    if (!existing) {
+      return {
+        ...seed,
+        progress: {
+          flashcard: createInitialProgress(now),
+          writing: createInitialProgress(now),
+        },
+        weakModes: {
+          flashcard: false,
+          writing: false,
+        },
+      };
+    }
+
+    return {
+      ...existing,
+      front: seed.front,
+      back: seed.back,
+      category: seed.category,
+      decks: existing.decks,
+      wordType: seed.wordType,
+      wordTypeTr: seed.wordTypeTr,
+      cefrLevel: seed.cefrLevel ?? existing.cefrLevel,
+      forms: seed.forms,
+      examples: seed.examples,
+      sources: seed.sources,
+      confusionSet: seed.confusionSet,
+      weakModes: {
+        flashcard: existing.weakModes?.flashcard ?? false,
+        writing: existing.weakModes?.writing ?? false,
+      },
+    };
+  });
+
+  const seedIds = new Set(seedCards.map((seed) => seed.id));
+  const customCards = storedCards.filter(
+    (stored) => !seedIds.has(stored.id) && stored.id.startsWith("custom-"),
+  );
+  return [...mergedSeed, ...customCards];
+}
+
+function formatDateTR(timestamp: number): string {
+  return new Intl.DateTimeFormat("tr-TR", {
+    day: "numeric",
+    month: "long",
+  }).format(new Date(timestamp));
+}
+
+function formatDateTime(timestamp: number | null | undefined): string {
+  if (timestamp == null) return "Veri yok";
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return "Veri yok";
+  return d.toLocaleString("tr-TR");
+}
+
+function shuffleArray<T>(array: readonly T[]): T[] {
+  const copy = [...array];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = copy[i]!;
+    copy[i] = copy[j]!;
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
+function orderCardsByIds(cardIds: readonly string[], cardList: Card[]): Card[] {
+  const map = new Map(cardList.map((c) => [c.id, c]));
+  const out: Card[] = [];
+  for (const id of cardIds) {
+    const c = map.get(id);
+    if (c) out.push(c);
+  }
+  return out;
+}
+
+function testQuestionText(card: Card, direction: TestDirection): string {
+  return direction === "fi-to-tr" ? card.back.trim() : card.front.trim();
+}
+
+function testCorrectAnswer(card: Card, direction: TestDirection): string {
+  return direction === "fi-to-tr" ? card.front.trim() : card.back.trim();
+}
+
+function testOptionTextForCard(card: Card, direction: TestDirection): string {
+  return direction === "fi-to-tr" ? card.front.trim() : card.back.trim();
+}
+
+function buildTestMcqOptions(
+  current: Card,
+  poolOrdered: Card[],
+  allCards: Card[],
+  direction: TestDirection,
+): string[] {
+  const correct = testCorrectAnswer(current, direction);
+  const optionSide = (c: Card) => testOptionTextForCard(c, direction);
+
+  const opts: string[] = [];
+  const seen = new Set<string>();
+
+  const tryPush = (text: string) => {
+    if (opts.length >= 4) return;
+    if (seen.has(text)) return;
+    seen.add(text);
+    opts.push(text);
+  };
+
+  tryPush(correct);
+
+  for (const c of shuffleArray(poolOrdered)) {
+    if (c.id === current.id) continue;
+    tryPush(optionSide(c));
+  }
+  for (const c of shuffleArray(allCards)) {
+    if (c.id === current.id) continue;
+    tryPush(optionSide(c));
+  }
+
+  let pad = 0;
+  while (opts.length < 4) {
+    tryPush(`—${pad}`);
+    pad += 1;
+  }
+
+  return shuffleArray(opts.slice(0, 4));
+}
+
+function getMixedBatchSlice(ctx: { cardIds: string[]; batchIndex: number; batchSize: number }): string[] {
+  const start = ctx.batchIndex * ctx.batchSize;
+  return ctx.cardIds.slice(start, start + ctx.batchSize);
+}
+
+function reorderMixedWritingQueueAfterWrong(queue: string[], reviewedCardId: string): string[] {
+  if (queue.length === 0 || queue[0] !== reviewedCardId) return queue;
+  const rest = queue.slice(1);
+  const insertPos = Math.min(2, rest.length);
+  return [...rest.slice(0, insertPos), reviewedCardId, ...rest.slice(insertPos)];
+}
+
+function formatIntervalTR(days: number): string {
+  const value = Number.isInteger(days) ? String(days) : days.toLocaleString("tr-TR");
+  return `${value} gün`;
+}
+
+function formatDebugDue(timestamp: number | null | undefined): string {
+  if (timestamp == null) return "Yok";
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return "Yok";
+  return d.toLocaleString("tr-TR");
+}
+
+function normalizeAnswer(value: string): string {
+  return value
+    .trim()
+    .toLocaleLowerCase("fi-FI")
+    .replace(/[.,!?;:]+$/g, "")
+    .replace(/\s+/g, " ");
+}
+
+function normalizeLoose(value: string): string {
+  return value
+    .trim()
+    .toLocaleLowerCase("fi-FI")
+    .replace(/[.,!?;:]+$/g, "")
+    .replace(/\s+/g, " ");
+}
+
+function stripFinnishDiacritics(value: string): string {
+  return value.replaceAll("ä", "a").replaceAll("ö", "o").replaceAll("å", "a");
+}
+
+function normalizeSearchValue(value: string): string {
+  return stripFinnishDiacritics(value.trim().toLocaleLowerCase("fi-FI"));
+}
+
+function filterWordbookCardsBySearch(cards: Card[], rawQuery: string): Card[] {
+  const q = normalizeSearchValue(rawQuery);
+  if (!q) return cards;
+  return cards.filter(
+    (card) =>
+      normalizeSearchValue(card.back).includes(q) ||
+      normalizeSearchValue(card.front).includes(q) ||
+      normalizeSearchValue(card.category).includes(q),
+  );
+}
+
+function sortWordbookCards(list: Card[]): Card[] {
+  return [...list].sort((a, b) => {
+    const byCat = a.category.localeCompare(b.category, "tr");
+    return byCat !== 0 ? byCat : a.back.localeCompare(b.back, "fi");
+  });
+}
+
+function levenshtein(a: string, b: string): number {
+  const matrix = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = 0; i <= a.length; i++) matrix[i][0] = i;
+  for (let j = 0; j <= b.length; j++) matrix[0][j] = j;
+
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      matrix[i][j] = Math.min(matrix[i - 1][j] + 1, matrix[i][j - 1] + 1, matrix[i - 1][j - 1] + cost);
+    }
+  }
+  return matrix[a.length][b.length];
+}
+
+function getWordStudyStatus(card: Card): string {
+  const fc = card.progress.flashcard;
+  const wr = card.progress.writing;
+
+  if (fc.lastReviewedAt === null && wr.lastReviewedAt === null) {
+    return "Çalışılmadı";
+  }
+
+  if (card.weakModes?.writing) {
+    return "Yazmada pekiştirilecek";
+  }
+
+  if (fc.mistakeCount >= 2 || wr.mistakeCount >= 2) {
+    return "Pekiştirilecek";
+  }
+
+  if (fc.interval >= 14 && wr.interval >= 14 && fc.mistakeCount === 0 && wr.mistakeCount === 0) {
+    return "Güçlü";
+  }
+
+  if (fc.lastReviewedAt !== null || wr.lastReviewedAt !== null) {
+    return "Çalışıldı";
+  }
+
+  return "Çalışıldı";
+}
+
+type ModeProgressWithReviews = ModeProgress & { reviewCount?: number };
+
+function hasBeenStudied(card: Card): boolean {
+  const fc = card.progress.flashcard as ModeProgressWithReviews;
+  const wr = card.progress.writing as ModeProgressWithReviews;
+  return Boolean(
+    fc.lastReviewedAt ||
+      wr.lastReviewedAt ||
+      fc.mistakeCount > 0 ||
+      wr.mistakeCount > 0 ||
+      (fc.reviewCount ?? 0) > 0 ||
+      (wr.reviewCount ?? 0) > 0,
+  );
+}
+
+function isSameDay(timestamp: number | null | undefined, date: Date): boolean {
+  if (!timestamp) return false;
+  const d = new Date(timestamp);
+  return (
+    d.getFullYear() === date.getFullYear() &&
+    d.getMonth() === date.getMonth() &&
+    d.getDate() === date.getDate()
+  );
+}
+
+function hasBeenStudiedToday(card: Card): boolean {
+  const today = new Date();
+  return (
+    isSameDay(card.progress.flashcard.lastReviewedAt, today) ||
+    isSameDay(card.progress.writing.lastReviewedAt, today)
+  );
+}
+
+function isFreeReviewScope(scope: StudyScope): boolean {
+  return scope.type === "wordbook-today" || scope.type === "wordbook-all";
+}
+
+function getStudyScopeCards(cards: Card[], scope: StudyScope, mode: ReviewMode, selectedCategory: string): Card[] {
+  const now = Date.now();
+  const inCategory = (card: Card) => selectedCategory === "all" || card.category === selectedCategory;
+
+  const inWordbookPool = (card: Card) => {
+    if (scope.type === "normal") return true;
+    if (scope.category && card.category !== scope.category) return false;
+    switch (scope.type) {
+      case "wordbook-due":
+        if (!hasBeenStudied(card)) return false;
+        if (card.progress[mode].dueDate > now) return false;
+        return true;
+      case "wordbook-today":
+        return hasBeenStudiedToday(card);
+      case "wordbook-all":
+        return hasBeenStudied(card);
+      default:
+        return true;
+    }
+  };
+
+  return cards.filter((card) => inCategory(card) && inWordbookPool(card));
+}
+
+function buildOrderedWritingPool(cards: Card[], studyScope: StudyScope, selectedCategory: string): string[] {
+  return getStudyScopeCards(cards, studyScope, "writing", selectedCategory).map((card) => card.id);
+}
+
+function getCardIndexById(cards: Card[], id: string): number {
+  return cards.findIndex((card) => card.id === id);
+}
+
+function pickNextOrderedSessionCardIndex(
+  cards: Card[],
+  sessionOrder: string[],
+  completedIds: readonly string[],
+  retryQueue: readonly string[],
+): number {
+  const completed = new Set(completedIds);
+  for (const id of sessionOrder) {
+    if (completed.has(id)) continue;
+    if (retryQueue.includes(id)) continue;
+    const idx = cards.findIndex((c) => c.id === id);
+    if (idx >= 0) return idx;
+  }
+  for (const id of retryQueue) {
+    if (completed.has(id)) continue;
+    const idx = cards.findIndex((c) => c.id === id);
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+
+function pickNextCardIndex(
+  cards: Card[],
+  sessionQueue: string[],
+  queueCooldown: number,
+  selectedCategory: string,
+  mode: ReviewMode,
+  studyScope: StudyScope,
+): number {
+  const now = Date.now();
+  const inCategory = (card: Card) => selectedCategory === "all" || card.category === selectedCategory;
+
+  const inWordbookPool = (card: Card) => {
+    if (studyScope.type === "normal") return true;
+    if (studyScope.category && card.category !== studyScope.category) return false;
+    switch (studyScope.type) {
+      case "wordbook-due":
+        if (!hasBeenStudied(card)) return false;
+        if (card.progress[mode].dueDate > now) return false;
+        return true;
+      case "wordbook-today":
+        return hasBeenStudiedToday(card);
+      case "wordbook-all":
+        return hasBeenStudied(card);
+      default:
+        return true;
+    }
+  };
+
+  const dueOkForPick = (card: Card) => {
+    if (studyScope.type === "wordbook-today" || studyScope.type === "wordbook-all") return true;
+    return card.progress[mode].dueDate <= now;
+  };
+
+  const inStudyPool = (card: Card) => inCategory(card) && inWordbookPool(card);
+
+  if (sessionQueue.length > 0 && queueCooldown <= 0) {
+    const queuedId = sessionQueue.find((id) => {
+      const card = cards.find((entry) => entry.id === id);
+      return !!card && inStudyPool(card);
+    });
+    const queuedIndex = queuedId ? cards.findIndex((card) => card.id === queuedId) : -1;
+    if (queuedIndex >= 0) return queuedIndex;
+  }
+
+  const dueIndexes = cards
+    .map((card, index) => ({ card, index }))
+    .filter(
+      ({ card }) =>
+        inStudyPool(card) && dueOkForPick(card) && !sessionQueue.includes(card.id),
+    )
+    .sort((a, b) => {
+      if (b.card.progress[mode].mistakeCount !== a.card.progress[mode].mistakeCount) {
+        return b.card.progress[mode].mistakeCount - a.card.progress[mode].mistakeCount;
+      }
+      return a.card.progress[mode].dueDate - b.card.progress[mode].dueDate;
+    });
+
+  if (dueIndexes.length > 0) {
+    return dueIndexes[0].index;
+  }
+
+  if (sessionQueue.length > 0) {
+    const queuedId = sessionQueue.find((id) => {
+      const card = cards.find((entry) => entry.id === id);
+      return !!card && inStudyPool(card);
+    });
+    const queuedIndex = queuedId ? cards.findIndex((card) => card.id === queuedId) : -1;
+    if (queuedIndex >= 0) return queuedIndex;
+  }
+
+  return -1;
+}
+
+export default function Home() {
+  const [activeTab, setActiveTab] = useState<Tab>("words");
+  const [activeDeckView, setActiveDeckView] = useState<string | "all" | null>(null);
+  const [deckSearchQuery, setDeckSearchQuery] = useState("");
+  const [wordbookView, setWordbookView] = useState<WordbookView>("home");
+  const [wordbookSearchQuery, setWordbookSearchQuery] = useState("");
+  const [studyScope, setStudyScope] = useState<StudyScope>({ type: "normal" });
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [cards, setCards] = useState<Card[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [sessionQueues, setSessionQueues] = useState<Record<ReviewMode, string[]>>({
+    flashcard: [],
+    writing: [],
+  });
+  const [queueCooldowns, setQueueCooldowns] = useState<Record<ReviewMode, number>>({
+    flashcard: 0,
+    writing: 0,
+  });
+  const [isAnswerVisible, setIsAnswerVisible] = useState(false);
+  const [writingInput, setWritingInput] = useState("");
+  const [writingFeedback, setWritingFeedback] = useState<{
+    result?: AnswerResult;
+    text: string;
+    confusionHint?: string;
+  } | null>(null);
+  const [pendingWritingReview, setPendingWritingReview] = useState<{
+    reviewedCardId: string;
+    shouldQueue: boolean;
+    sessionOutcome: "complete" | "retry";
+  } | null>(null);
+  const [writingSessionCardIds, setWritingSessionCardIds] = useState<string[]>([]);
+  const [writingSessionCompletedIds, setWritingSessionCompletedIds] = useState<string[]>([]);
+  const [writingRetryQueue, setWritingRetryQueue] = useState<string[]>([]);
+  const [isWritingSessionComplete, setIsWritingSessionComplete] = useState(false);
+  const [isWritingChecked, setIsWritingChecked] = useState(false);
+  const [flashcardSessionCardIds, setFlashcardSessionCardIds] = useState<string[]>([]);
+  const [flashcardSessionCompletedIds, setFlashcardSessionCompletedIds] = useState<string[]>([]);
+  const [flashcardRetryQueue, setFlashcardRetryQueue] = useState<string[]>([]);
+  const [isFlashcardSessionComplete, setIsFlashcardSessionComplete] = useState(false);
+  const [selectedWordCard, setSelectedWordCard] = useState<Card | null>(null);
+  const [testSession, setTestSession] = useState<TestSession | null>(null);
+  const [mixedStudy, setMixedStudy] = useState<MixedStudyContext | null>(null);
+  const [newFront, setNewFront] = useState("");
+  const [newBack, setNewBack] = useState("");
+  const [newCategory, setNewCategory] = useState("");
+  const [hydrated, setHydrated] = useState(false);
+  const writingInputRef = useRef<HTMLInputElement | null>(null);
+  const activeMode: ReviewMode = activeTab === "writing" ? "writing" : "flashcard";
+
+  const categories = useMemo(() => {
+    return Array.from(new Set(cards.map((card) => card.category))).sort((a, b) => a.localeCompare(b, "tr"));
+  }, [cards]);
+
+  const detailWordCard = useMemo(() => {
+    if (!selectedWordCard) return null;
+    return cards.find((c) => c.id === selectedWordCard.id) ?? selectedWordCard;
+  }, [selectedWordCard, cards]);
+
+  const wordDetailBackLabel = useMemo(() => {
+    if (activeTab === "wordbook") {
+      switch (wordbookView) {
+        case "due":
+          return "← Bugün Tekrar Edilecekler'e dön";
+        case "today":
+          return "← Bugün Çalışılan Kelimeler'e dön";
+        case "all":
+          return "← Tüm Çalışılan Kelimeler'e dön";
+        default:
+          return "← Kelime Defteri'ne dön";
+      }
+    }
+    if (activeTab === "words") {
+      if (activeDeckView === "all") return "← Tüm Kelimeler'e dön";
+      if (activeDeckView) return `← ${activeDeckView} destesine dön`;
+    }
+    return "← Geri dön";
+  }, [activeTab, activeDeckView, wordbookView]);
+
+  useEffect(() => {
+    if (activeTab === "add") {
+      setDeckSearchQuery("");
+      setActiveDeckView(null);
+      setActiveTab("words");
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (!saved) {
+        const initial = createInitialCards();
+        setCards(initial);
+        setCurrentIndex(pickNextCardIndex(initial, [], 0, "all", "flashcard", { type: "normal" }));
+      } else {
+        const parsed = JSON.parse(saved) as unknown;
+        const validCards = Array.isArray(parsed)
+          ? parsed.map(migrateLegacyCard).filter((card): card is Card => card !== null)
+          : [];
+
+        if (validCards.length === 0) {
+          const initial = createInitialCards();
+          setCards(initial);
+          setCurrentIndex(pickNextCardIndex(initial, [], 0, "all", "flashcard", { type: "normal" }));
+        } else {
+          const merged = mergeCardsWithSeed(validCards);
+          setCards(merged);
+          setCurrentIndex(pickNextCardIndex(merged, [], 0, "all", "flashcard", { type: "normal" }));
+        }
+      }
+    } catch {
+      const initial = createInitialCards();
+      setCards(initial);
+      setCurrentIndex(pickNextCardIndex(initial, [], 0, "all", "flashcard", { type: "normal" }));
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || cards.length === 0) return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
+  }, [cards, hydrated]);
+
+  const mixedStudyActive =
+    mixedStudy != null && (mixedStudy.phase === "flashcard" || mixedStudy.phase === "writing");
+
+  const mixedCurrentBatchIds = useMemo(() => {
+    if (!mixedStudyActive || !mixedStudy) return [];
+    return getMixedBatchSlice(mixedStudy);
+  }, [mixedStudyActive, mixedStudy]);
+
+  const mixedFocusCard = useMemo(() => {
+    if (!mixedStudyActive || !mixedStudy) return undefined;
+    if (mixedStudy.phase === "flashcard") {
+      const id = mixedCurrentBatchIds[mixedStudy.flashcardIndex];
+      return id ? cards.find((c) => c.id === id) : undefined;
+    }
+    const wid = mixedStudy.writingQueueIds[0];
+    return wid ? cards.find((c) => c.id === wid) : undefined;
+  }, [mixedStudyActive, mixedStudy, mixedCurrentBatchIds, cards]);
+
+  const currentCardRaw = cards[currentIndex];
+  const onStudyTab =
+    activeTab === "flashcard" || activeTab === "writing" || mixedStudyActive;
+  const scopeReviewMode: ReviewMode = activeTab === "writing" ? "writing" : "flashcard";
+  const writingSnapshotActive = activeTab === "writing" && writingSessionCardIds.length > 0;
+  const flashcardSnapshotActive = activeTab === "flashcard" && flashcardSessionCardIds.length > 0;
+  const currentCardInScope =
+    !currentCardRaw ||
+    !onStudyTab ||
+    (flashcardSnapshotActive
+      ? flashcardSessionCardIds.includes(currentCardRaw.id)
+      : writingSnapshotActive
+        ? writingSessionCardIds.includes(currentCardRaw.id)
+        : studyScope.type === "normal" ||
+        (studyScope.type === "wordbook-due" &&
+          hasBeenStudied(currentCardRaw) &&
+          currentCardRaw.progress[scopeReviewMode].dueDate <= Date.now() &&
+          (!studyScope.category || currentCardRaw.category === studyScope.category)) ||
+        (studyScope.type === "wordbook-today" &&
+          hasBeenStudiedToday(currentCardRaw) &&
+          (!studyScope.category || currentCardRaw.category === studyScope.category)) ||
+        (studyScope.type === "wordbook-all" &&
+          hasBeenStudied(currentCardRaw) &&
+          (!studyScope.category || currentCardRaw.category === studyScope.category)));
+  const currentCardFromIndex =
+    currentCardRaw &&
+    currentCardInScope &&
+    (selectedCategory === "all" || currentCardRaw.category === selectedCategory)
+      ? currentCardRaw
+      : undefined;
+  const currentCard =
+    mixedStudyActive && mixedFocusCard ? mixedFocusCard : currentCardFromIndex;
+
+  const stats = useMemo(() => {
+    const now = Date.now();
+    const mode = scopeReviewMode;
+    const pool = getStudyScopeCards(cards, studyScope, mode, selectedCategory);
+    const poolIds = new Set(pool.map((card) => card.id));
+    const activeQueue = sessionQueues[mode];
+    return {
+      totalCount: pool.length,
+      dueCount: pool.filter((card) => card.progress[mode].dueDate <= now).length,
+      wrongCount: pool.filter(
+        (card) =>
+          card.progress[mode].mistakeCount > 0 ||
+          (mode === "flashcard" && card.weakModes?.flashcard) ||
+          (mode === "writing" && card.weakModes?.writing),
+      ).length,
+      sessionRepeatCount: activeQueue.filter((id) => poolIds.has(id)).length,
+    };
+  }, [cards, studyScope, selectedCategory, scopeReviewMode, sessionQueues]);
+
+  const allDeckStats = useMemo(() => {
+    const now = Date.now();
+    return {
+      total: cards.length,
+      flashDue: cards.filter((c) => c.progress.flashcard.dueDate <= now).length,
+      writeDue: cards.filter((c) => c.progress.writing.dueDate <= now).length,
+    };
+  }, [cards]);
+
+  const deckStatsByCategory = useMemo(() => {
+    const now = Date.now();
+    return categories.map((category) => {
+      const inCat = cards.filter((c) => c.category === category);
+      return {
+        category,
+        total: inCat.length,
+        flashDue: inCat.filter((c) => c.progress.flashcard.dueDate <= now).length,
+        writeDue: inCat.filter((c) => c.progress.writing.dueDate <= now).length,
+      };
+    });
+  }, [cards, categories]);
+
+  const wordbookDueFlashcardCards = useMemo(() => {
+    const now = Date.now();
+    return cards.filter((card) => hasBeenStudied(card) && card.progress.flashcard.dueDate <= now);
+  }, [cards]);
+
+  const wordbookDueWritingCards = useMemo(() => {
+    const now = Date.now();
+    return cards.filter((card) => hasBeenStudied(card) && card.progress.writing.dueDate <= now);
+  }, [cards]);
+
+  const wordbookDueCombinedUnique = useMemo(() => {
+    const now = Date.now();
+    const result: Card[] = [];
+    const seen = new Set<string>();
+    for (const card of cards) {
+      if (!hasBeenStudied(card)) continue;
+      const flashDue = card.progress.flashcard.dueDate <= now;
+      const writeDue = card.progress.writing.dueDate <= now;
+      if (!flashDue && !writeDue) continue;
+      if (seen.has(card.id)) continue;
+      seen.add(card.id);
+      result.push(card);
+    }
+    return result;
+  }, [cards]);
+
+  const wordbookDueUniqueCount = useMemo(() => {
+    const ids = new Set<string>();
+    for (const c of wordbookDueFlashcardCards) {
+      ids.add(c.id);
+    }
+    for (const c of wordbookDueWritingCards) {
+      ids.add(c.id);
+    }
+    return ids.size;
+  }, [wordbookDueFlashcardCards, wordbookDueWritingCards]);
+
+  const wordbookTodayCards = useMemo(
+    () => cards.filter((card) => hasBeenStudiedToday(card)),
+    [cards],
+  );
+
+  const wordbookAllStudiedCards = useMemo(() => cards.filter((card) => hasBeenStudied(card)), [cards]);
+
+  const wordbookActiveList = useMemo(() => {
+    let list: Card[];
+    if (wordbookView === "due") list = wordbookDueCombinedUnique;
+    else if (wordbookView === "today") list = wordbookTodayCards;
+    else if (wordbookView === "all") list = wordbookAllStudiedCards;
+    else list = [];
+    if (wordbookView === "due") return list;
+    return sortWordbookCards(list);
+  }, [wordbookView, wordbookDueCombinedUnique, wordbookTodayCards, wordbookAllStudiedCards]);
+
+  function applyReview(
+    current: Card,
+    result: Grade | AnswerResult,
+    mode: ReviewMode,
+    options?: { freeReview?: boolean },
+  ): { updatedCard: Card; shouldQueue: boolean } {
+    const now = Date.now();
+    const currentProgress = current.progress[mode];
+    const free = options?.freeReview === true;
+
+    const bumpRc = (p: ModeProgress) => ({
+      ...p,
+      reviewCount: (p.reviewCount ?? 0) + 1,
+    });
+
+    if (result === "correct") {
+      if (free) {
+        return {
+          updatedCard: {
+            ...current,
+            progress: {
+              ...current.progress,
+              [mode]: bumpRc({
+                ...currentProgress,
+                lastReviewedAt: now,
+              }),
+            },
+            weakModes: patchWeakModes(current, mode, false),
+          },
+          shouldQueue: false,
+        };
+      }
+      const nextInterval = Math.max(1, Number((currentProgress.interval * 2).toFixed(1)));
+      return {
+        updatedCard: {
+          ...current,
+          progress: {
+            ...current.progress,
+            [mode]: {
+              ...currentProgress,
+              interval: nextInterval,
+              ease: Math.min(3.5, Number((currentProgress.ease + 0.15).toFixed(2))),
+              dueDate: now + nextInterval * DAY,
+              lastReviewedAt: now,
+            },
+          },
+          weakModes: patchWeakModes(current, mode, false),
+        },
+        shouldQueue: false,
+      };
+    }
+
+    if (result === "hard") {
+      if (free) {
+        return {
+          updatedCard: {
+            ...current,
+            progress: {
+              ...current.progress,
+              [mode]: bumpRc({
+                ...currentProgress,
+                lastReviewedAt: now,
+              }),
+            },
+            weakModes: patchWeakModes(current, mode, false),
+          },
+          shouldQueue: false,
+        };
+      }
+      const nextIntervalDays = Math.max(1, Number((currentProgress.interval * 1.2).toFixed(1)));
+      return {
+        updatedCard: {
+          ...current,
+          progress: {
+            ...current.progress,
+            [mode]: {
+              ...currentProgress,
+              interval: nextIntervalDays,
+              ease: Math.max(1.3, Number((currentProgress.ease - 0.05).toFixed(2))),
+              dueDate: now + nextIntervalDays * DAY,
+              lastReviewedAt: now,
+            },
+          },
+          weakModes: patchWeakModes(current, mode, false),
+        },
+        shouldQueue: false,
+      };
+    }
+
+    if (result === "exact") {
+      if (free) {
+        return {
+          updatedCard: {
+            ...current,
+            progress: {
+              ...current.progress,
+              [mode]: bumpRc({
+                ...currentProgress,
+                lastReviewedAt: now,
+              }),
+            },
+            weakModes: patchWeakModes(current, mode, false),
+          },
+          shouldQueue: false,
+        };
+      }
+      const nextIntervalDays = Math.max(1, Number((currentProgress.interval * 2).toFixed(1)));
+      return {
+        updatedCard: {
+          ...current,
+          progress: {
+            ...current.progress,
+            [mode]: {
+              ...currentProgress,
+              interval: nextIntervalDays,
+              dueDate: now + nextIntervalDays * DAY,
+              lastReviewedAt: now,
+            },
+          },
+          weakModes: patchWeakModes(current, mode, false),
+        },
+        shouldQueue: false,
+      };
+    }
+
+    if (result === "accepted") {
+      if (free) {
+        return {
+          updatedCard: {
+            ...current,
+            progress: {
+              ...current.progress,
+              [mode]: bumpRc({
+                ...currentProgress,
+                lastReviewedAt: now,
+              }),
+            },
+            weakModes: patchWeakModes(current, mode, false),
+          },
+          shouldQueue: false,
+        };
+      }
+      const nextIntervalDays = Math.max(1, Number((currentProgress.interval * 1.3).toFixed(1)));
+      return {
+        updatedCard: {
+          ...current,
+          progress: {
+            ...current.progress,
+            [mode]: {
+              ...currentProgress,
+              interval: nextIntervalDays,
+              dueDate: now + nextIntervalDays * DAY,
+              lastReviewedAt: now,
+            },
+          },
+          weakModes: patchWeakModes(current, mode, false),
+        },
+        shouldQueue: false,
+      };
+    }
+
+    if (result === "almost") {
+      if (free) {
+        return {
+          updatedCard: {
+            ...current,
+            progress: {
+              ...current.progress,
+              [mode]: bumpRc({
+                ...currentProgress,
+                lastReviewedAt: now,
+              }),
+            },
+            weakModes: patchWeakModes(current, mode, true),
+          },
+          shouldQueue: mode === "writing",
+        };
+      }
+      return {
+        updatedCard: {
+          ...current,
+          progress: {
+            ...current.progress,
+            [mode]: {
+              ...currentProgress,
+              dueDate: now + 0.25 * DAY,
+              lastReviewedAt: now,
+            },
+          },
+          weakModes: patchWeakModes(current, mode, true),
+        },
+        shouldQueue: mode === "writing",
+      };
+    }
+
+    const cappedDue = Math.min(currentProgress.dueDate, now + DAY);
+    if (free) {
+      return {
+        updatedCard: {
+          ...current,
+          progress: {
+            ...current.progress,
+            [mode]: bumpRc({
+              ...currentProgress,
+              interval: 1,
+              ease: Math.max(1.3, Number((currentProgress.ease - 0.2).toFixed(2))),
+              dueDate: cappedDue,
+              mistakeCount: currentProgress.mistakeCount + 1,
+              lastReviewedAt: now,
+            }),
+          },
+          weakModes: patchWeakModes(current, mode, true),
+        },
+        shouldQueue: true,
+      };
+    }
+    return {
+      updatedCard: {
+        ...current,
+        progress: {
+          ...current.progress,
+          [mode]: {
+            ...currentProgress,
+            interval: 1,
+            ease: Math.max(1.3, Number((currentProgress.ease - 0.2).toFixed(2))),
+            dueDate: now + DAY,
+            mistakeCount: currentProgress.mistakeCount + 1,
+            lastReviewedAt: now,
+          },
+        },
+        weakModes: patchWeakModes(current, mode, true),
+      },
+      shouldQueue: true,
+    };
+  }
+
+  function advanceWithUpdatedCard(updatedCard: Card, shouldQueue: boolean, mode: ReviewMode) {
+    const currentQueue = sessionQueues[mode];
+    const currentCooldown = queueCooldowns[mode];
+    const nextQueue = [...currentQueue];
+    let nextCooldown = currentCooldown;
+
+    if (nextQueue.length > 0 && nextQueue[0] === updatedCard.id) {
+      nextQueue.shift();
+      nextCooldown = nextQueue.length > 0 ? 2 : 0;
+    } else if (nextCooldown > 0) {
+      nextCooldown -= 1;
+    }
+
+    if (shouldQueue && !nextQueue.includes(updatedCard.id)) {
+      nextQueue.push(updatedCard.id);
+      if (nextCooldown <= 0) nextCooldown = 2;
+    }
+
+    const updatedCards = cards.map((card) => (card.id === updatedCard.id ? updatedCard : card));
+    setCards(updatedCards);
+    setSessionQueues((prev) => ({ ...prev, [mode]: nextQueue }));
+    setQueueCooldowns((prev) => ({ ...prev, [mode]: nextCooldown }));
+    setCurrentIndex(pickNextCardIndex(updatedCards, nextQueue, nextCooldown, selectedCategory, mode, studyScope));
+    setIsAnswerVisible(false);
+  }
+
+  function gradeMixedFlashcard(grade: Grade) {
+    if (!mixedStudy || mixedStudy.phase !== "flashcard") return;
+    const batchIds = getMixedBatchSlice(mixedStudy);
+    const id = batchIds[mixedStudy.flashcardIndex];
+    const card = cards.find((c) => c.id === id);
+    if (!card) return;
+    const mapped: AnswerResult | Grade = grade === "wrong" ? "wrong" : grade;
+    const { updatedCard } = applyReview(card, mapped, "flashcard", { freeReview: false });
+    const updatedCards = cards.map((c) => (c.id === updatedCard.id ? updatedCard : c));
+    setCards(updatedCards);
+
+    const nextFlashIdx = mixedStudy.flashcardIndex + 1;
+    if (nextFlashIdx >= batchIds.length) {
+      setMixedStudy({
+        ...mixedStudy,
+        phase: "writing",
+        writingQueueIds: [...batchIds],
+      });
+      setActiveTab("writing");
+      const firstW = batchIds[0];
+      setCurrentIndex(firstW ? getCardIndexById(updatedCards, firstW) : -1);
+    } else {
+      setMixedStudy({ ...mixedStudy, flashcardIndex: nextFlashIdx });
+      const nextId = batchIds[nextFlashIdx];
+      setCurrentIndex(nextId ? getCardIndexById(updatedCards, nextId) : -1);
+    }
+    setIsAnswerVisible(false);
+    setWritingFeedback(null);
+    setWritingInput("");
+  }
+
+  function handleNextMixedWriting() {
+    if (!mixedStudy || mixedStudy.phase !== "writing" || !pendingWritingReview) return;
+    const { reviewedCardId, sessionOutcome } = pendingWritingReview;
+    if (mixedStudy.writingQueueIds[0] !== reviewedCardId) return;
+
+    let newQueue: string[];
+    if (sessionOutcome === "complete") {
+      newQueue = mixedStudy.writingQueueIds.slice(1);
+    } else {
+      newQueue = reorderMixedWritingQueueAfterWrong(mixedStudy.writingQueueIds, reviewedCardId);
+    }
+
+    if (newQueue.length === 0) {
+      const nextBatchIdx = mixedStudy.batchIndex + 1;
+      const start = nextBatchIdx * mixedStudy.batchSize;
+      if (start >= mixedStudy.cardIds.length) {
+        setMixedStudy({ ...mixedStudy, phase: "complete", writingQueueIds: [] });
+        setActiveTab("flashcard");
+        setCurrentIndex(-1);
+      } else {
+        const nextBatchIds = mixedStudy.cardIds.slice(start, start + mixedStudy.batchSize);
+        setMixedStudy({
+          ...mixedStudy,
+          batchIndex: nextBatchIdx,
+          flashcardIndex: 0,
+          phase: "flashcard",
+          writingQueueIds: [],
+        });
+        setActiveTab("flashcard");
+        const fid = nextBatchIds[0];
+        setCurrentIndex(fid ? getCardIndexById(cards, fid) : -1);
+      }
+    } else {
+      setMixedStudy({ ...mixedStudy, writingQueueIds: newQueue });
+      const nid = newQueue[0];
+      setCurrentIndex(nid ? getCardIndexById(cards, nid) : -1);
+    }
+    setPendingWritingReview(null);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setIsWritingChecked(false);
+    setIsAnswerVisible(false);
+  }
+
+  function gradeCurrentCard(grade: Grade) {
+    if (mixedStudy?.phase === "flashcard") {
+      gradeMixedFlashcard(grade);
+      return;
+    }
+    if (!currentCard) return;
+    const mapped: AnswerResult | Grade = grade === "wrong" ? "wrong" : grade;
+    const { updatedCard, shouldQueue } = applyReview(currentCard, mapped, "flashcard", {
+      freeReview: isFreeReviewScope(studyScope),
+    });
+
+    if (flashcardSessionCardIds.length > 0) {
+      const updatedCards = cards.map((card) => (card.id === updatedCard.id ? updatedCard : card));
+      setCards(updatedCards);
+
+      let nextCompleted = flashcardSessionCompletedIds;
+      let nextRetry = flashcardRetryQueue;
+      if (grade === "wrong") {
+        nextRetry = [...flashcardRetryQueue.filter((id) => id !== updatedCard.id)];
+        if (!nextRetry.includes(updatedCard.id)) nextRetry.push(updatedCard.id);
+      } else {
+        nextCompleted = [...flashcardSessionCompletedIds, updatedCard.id];
+        nextRetry = flashcardRetryQueue.filter((id) => id !== updatedCard.id);
+      }
+      setFlashcardSessionCompletedIds(nextCompleted);
+      setFlashcardRetryQueue(nextRetry);
+
+      const nextIndex = pickNextOrderedSessionCardIndex(
+        updatedCards,
+        flashcardSessionCardIds,
+        nextCompleted,
+        nextRetry,
+      );
+      const allSessionDone = flashcardSessionCardIds.every((id) => nextCompleted.includes(id));
+
+      if (allSessionDone || nextIndex < 0) {
+        setIsFlashcardSessionComplete(true);
+        setFlashcardSessionCardIds([]);
+        setFlashcardSessionCompletedIds([]);
+        setFlashcardRetryQueue([]);
+        setCurrentIndex(-1);
+      } else {
+        setCurrentIndex(nextIndex);
+      }
+      setIsAnswerVisible(false);
+      setWritingFeedback(null);
+      setWritingInput("");
+      return;
+    }
+
+    advanceWithUpdatedCard(updatedCard, shouldQueue, "flashcard");
+    setWritingFeedback(null);
+    setWritingInput("");
+  }
+
+  function resetProgress() {
+    const now = Date.now();
+    const resetCards = cards.map((card) => ({
+      ...card,
+      progress: {
+        flashcard: createInitialProgress(now),
+        writing: createInitialProgress(now),
+      },
+      weakModes: {
+        flashcard: false,
+        writing: false,
+      },
+    }));
+
+    setCards(resetCards);
+    setSessionQueues({ flashcard: [], writing: [] });
+    setQueueCooldowns({ flashcard: 0, writing: 0 });
+    clearWritingSessionState();
+    clearFlashcardSessionState();
+    setSelectedWordCard(null);
+    setStudyScope({ type: "normal" });
+    setCurrentIndex(pickNextCardIndex(resetCards, [], 0, selectedCategory, activeMode, { type: "normal" }));
+    setIsAnswerVisible(false);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setPendingWritingReview(null);
+    setIsWritingChecked(false);
+    setSelectedWordCard(null);
+    setTestSession(null);
+    setMixedStudy(null);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(resetCards));
+  }
+
+  function evaluateWritingAnswer(card: Card, userValue: string): { result: AnswerResult; text: string; confusionHint?: string } {
+    const userTrimmed = userValue.trim();
+    const targetTrimmed = card.back.trim();
+    const userNormalized = normalizeAnswer(userValue);
+    const targetNormalized = normalizeAnswer(card.back);
+    const userLoose = normalizeLoose(userValue);
+    const targetLoose = normalizeLoose(card.back);
+
+    if (userTrimmed === targetTrimmed) {
+      return { result: "exact", text: "Harika, doğru ✅" };
+    }
+
+    if (userNormalized === targetNormalized || userLoose === targetLoose) {
+      return { result: "accepted", text: "Doğru kabul ettik ✅" };
+    }
+
+    const confusion = card.confusionSet?.find(
+      (item) =>
+        normalizeAnswer(item.value) === userNormalized || normalizeLoose(item.value) === userLoose,
+    );
+    if (confusion) {
+      return {
+        result: "confused",
+        text:
+          "Biraz karıştı 🔁 Doğru cevap: " +
+          card.back +
+          ". Bu kelime yazma pratiğinde tekrar karşına çıkacak.",
+        confusionHint: confusion.feedback,
+      };
+    }
+
+    const stripU = stripFinnishDiacritics(userNormalized);
+    const stripT = stripFinnishDiacritics(targetNormalized);
+    if (stripU === stripT) {
+      return {
+        result: "almost",
+        text: `Çok yaklaştın 🌿 Doğru yazım: ${card.back}. Fince özel karakter farkı var.`,
+      };
+    }
+
+    const distance = levenshtein(userNormalized, targetNormalized);
+    const len = targetNormalized.length;
+    const almost =
+      (len >= 2 && len <= 4 && distance <= 1) || (len >= 5 && distance <= 2);
+
+    if (almost) {
+      return {
+        result: "almost",
+        text: `Çok yaklaştın 🌿 Doğru yazım: ${card.back}. Bu kelimeyi yazarken biraz daha pekiştireceğiz.`,
+      };
+    }
+
+    return {
+      result: "wrong",
+      text:
+        "Sorun değil, tekrar edeceğiz 🌱 Doğru cevap: " +
+        card.back +
+        ". Bu kelimeyi yakın zamanda tekrar soracağız.",
+    };
+  }
+
+  function commitReviewedCard(updatedCard: Card) {
+    setCards((prevCards) => prevCards.map((card) => (card.id === updatedCard.id ? updatedCard : card)));
+  }
+
+  function handleCheckWriting() {
+    if (!currentCard) return;
+    const answer = writingInput.trim();
+    if (!answer) {
+      setWritingFeedback({
+        text: "Lütfen önce bir cevap yaz.",
+      });
+      return;
+    }
+
+    const feedback = evaluateWritingAnswer(currentCard, answer);
+    setWritingFeedback(feedback);
+
+    const { updatedCard, shouldQueue } = applyReview(currentCard, feedback.result, "writing", {
+      freeReview: isFreeReviewScope(studyScope),
+    });
+    commitReviewedCard(updatedCard);
+    const sessionOutcome: "complete" | "retry" =
+      feedback.result === "wrong" || feedback.result === "confused" ? "retry" : "complete";
+    setPendingWritingReview({ reviewedCardId: updatedCard.id, shouldQueue, sessionOutcome });
+    setIsWritingChecked(true);
+  }
+
+  function handleNextWritingCard() {
+    if (mixedStudy?.phase === "writing") {
+      handleNextMixedWriting();
+      return;
+    }
+    if (!pendingWritingReview) return;
+    const { reviewedCardId, shouldQueue, sessionOutcome } = pendingWritingReview;
+    const mode: ReviewMode = "writing";
+    const useWritingSession = writingSessionCardIds.length > 0;
+
+    if (!useWritingSession) {
+      const nextQueue = [...sessionQueues[mode]];
+      let nextCooldown = queueCooldowns[mode];
+
+      if (nextQueue.length > 0 && nextQueue[0] === reviewedCardId) {
+        nextQueue.shift();
+        nextCooldown = nextQueue.length > 0 ? 2 : 0;
+      } else if (nextCooldown > 0) {
+        nextCooldown -= 1;
+      }
+
+      if (shouldQueue && !nextQueue.includes(reviewedCardId)) {
+        nextQueue.push(reviewedCardId);
+        if (nextCooldown <= 0) nextCooldown = 2;
+      }
+
+      setSessionQueues((prev) => ({ ...prev, [mode]: nextQueue }));
+      setQueueCooldowns((prev) => ({ ...prev, [mode]: nextCooldown }));
+      setCurrentIndex(pickNextCardIndex(cards, nextQueue, nextCooldown, selectedCategory, mode, studyScope));
+      setIsAnswerVisible(false);
+
+      setPendingWritingReview(null);
+      setWritingFeedback(null);
+      setWritingInput("");
+      setIsWritingChecked(false);
+      return;
+    }
+
+    let nextCompleted = writingSessionCompletedIds;
+    let nextRetry = writingRetryQueue;
+
+    if (sessionOutcome === "complete") {
+      nextCompleted = [...writingSessionCompletedIds, reviewedCardId];
+      nextRetry = writingRetryQueue.filter((id) => id !== reviewedCardId);
+    } else if (sessionOutcome === "retry") {
+      nextRetry = [...writingRetryQueue.filter((id) => id !== reviewedCardId)];
+      if (!nextRetry.includes(reviewedCardId)) nextRetry.push(reviewedCardId);
+    }
+
+    setWritingSessionCompletedIds(nextCompleted);
+    setWritingRetryQueue(nextRetry);
+
+    const nextIndex = pickNextOrderedSessionCardIndex(cards, writingSessionCardIds, nextCompleted, nextRetry);
+    const allSessionDone = writingSessionCardIds.every((id) => nextCompleted.includes(id));
+
+    if (allSessionDone || nextIndex < 0) {
+      setIsWritingSessionComplete(true);
+      setWritingSessionCardIds([]);
+      setWritingSessionCompletedIds([]);
+      setWritingRetryQueue([]);
+      setCurrentIndex(-1);
+    } else {
+      setCurrentIndex(nextIndex);
+    }
+
+    setIsAnswerVisible(false);
+    setPendingWritingReview(null);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setIsWritingChecked(false);
+  }
+
+  function handleWritingInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Enter") return;
+    if (event.shiftKey) return;
+    event.preventDefault();
+    if (isWritingSessionComplete) return;
+    if (!isWritingChecked) {
+      handleCheckWriting();
+      return;
+    }
+    if (pendingWritingReview) {
+      handleNextWritingCard();
+    }
+  }
+
+  function handleAddWord() {
+    if (!newFront.trim() || !newBack.trim() || !newCategory.trim()) return;
+    const now = Date.now();
+    const newCard: Card = {
+      id: `custom-${now}`,
+      front: newFront.trim(),
+      back: newBack.trim(),
+      category: newCategory.trim(),
+      progress: {
+        flashcard: createInitialProgress(now),
+        writing: createInitialProgress(now),
+      },
+      weakModes: {
+        flashcard: false,
+        writing: false,
+      },
+    };
+
+    const updatedCards = [...cards, newCard];
+    setCards(updatedCards);
+    setCurrentIndex(
+      pickNextCardIndex(
+        updatedCards,
+        sessionQueues[activeMode],
+        queueCooldowns[activeMode],
+        selectedCategory,
+        activeMode,
+        studyScope,
+      ),
+    );
+    setNewFront("");
+    setNewBack("");
+    setNewCategory("");
+  }
+
+  function clearFlashcardSessionState() {
+    setFlashcardSessionCardIds([]);
+    setFlashcardSessionCompletedIds([]);
+    setFlashcardRetryQueue([]);
+    setIsFlashcardSessionComplete(false);
+  }
+
+  function clearWritingSessionState() {
+    setWritingSessionCardIds([]);
+    setWritingSessionCompletedIds([]);
+    setWritingRetryQueue([]);
+    setIsWritingSessionComplete(false);
+  }
+
+  function beginFreeReviewFlashcardFromPool(poolIds: string[]) {
+    setFlashcardSessionCompletedIds([]);
+    setFlashcardRetryQueue([]);
+    setIsFlashcardSessionComplete(false);
+    setFlashcardSessionCardIds(poolIds);
+    const firstIndex = poolIds.length > 0 ? getCardIndexById(cards, poolIds[0]) : -1;
+    setCurrentIndex(firstIndex);
+  }
+
+  function beginWritingStudyFromPool(poolIds: string[]) {
+    setWritingSessionCompletedIds([]);
+    setWritingRetryQueue([]);
+    setIsWritingSessionComplete(false);
+    setWritingSessionCardIds(poolIds);
+    const firstIndex = poolIds.length > 0 ? getCardIndexById(cards, poolIds[0]) : -1;
+    setCurrentIndex(firstIndex);
+  }
+
+  function clearPracticeUiState() {
+    setIsAnswerVisible(false);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setPendingWritingReview(null);
+    setIsWritingChecked(false);
+    setMixedStudy(null);
+    clearWritingSessionState();
+    clearFlashcardSessionState();
+  }
+
+  function startWordbookStudy(
+    scopeType: "wordbook-due" | "wordbook-today" | "wordbook-all",
+    mode: ReviewMode,
+    category?: string,
+  ) {
+    const nextScope: StudyScope =
+      category !== undefined ? { type: scopeType, category } : { type: scopeType };
+    clearPracticeUiState();
+    setStudyScope(nextScope);
+    setSelectedCategory(category ?? "all");
+    setActiveTab(mode === "flashcard" ? "flashcard" : "writing");
+    setWordbookView("home");
+    setWordbookSearchQuery("");
+    setDeckSearchQuery("");
+    setActiveDeckView(null);
+    if (mode === "writing") {
+      const cat = category ?? "all";
+      const pool = buildOrderedWritingPool(cards, nextScope, cat);
+      beginWritingStudyFromPool(pool);
+    } else if (scopeType === "wordbook-today" || scopeType === "wordbook-all") {
+      const cat = category ?? "all";
+      const pool = getStudyScopeCards(cards, nextScope, "flashcard", cat).map((c) => c.id);
+      beginFreeReviewFlashcardFromPool(pool);
+    } else {
+      setCurrentIndex(
+        pickNextCardIndex(
+          cards,
+          sessionQueues[mode],
+          queueCooldowns[mode],
+          category ?? "all",
+          mode,
+          nextScope,
+        ),
+      );
+    }
+  }
+
+  function openStudyForDeck(category: string, mode: ReviewMode) {
+    setStudyScope({ type: "normal" });
+    setWordbookSearchQuery("");
+    setDeckSearchQuery("");
+    setActiveDeckView(null);
+    setSelectedCategory(category);
+    setTestSession(null);
+    setMixedStudy(null);
+    setActiveTab(mode === "flashcard" ? "flashcard" : "writing");
+    setIsAnswerVisible(false);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setPendingWritingReview(null);
+    setIsWritingChecked(false);
+    clearWritingSessionState();
+    clearFlashcardSessionState();
+    if (mode === "writing") {
+      const pool = buildOrderedWritingPool(cards, { type: "normal" }, category);
+      beginWritingStudyFromPool(pool);
+    } else {
+      setCurrentIndex(
+        pickNextCardIndex(cards, sessionQueues[mode], queueCooldowns[mode], category, mode, { type: "normal" }),
+      );
+    }
+  }
+
+  function leaveStudySession() {
+    const fromWordbook = studyScope.type !== "normal";
+    setTestSession(null);
+    setMixedStudy(null);
+    clearWritingSessionState();
+    clearFlashcardSessionState();
+    setSelectedWordCard(null);
+    setDeckSearchQuery("");
+    setWordbookSearchQuery("");
+    setIsAnswerVisible(false);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setPendingWritingReview(null);
+    setIsWritingChecked(false);
+    setStudyScope({ type: "normal" });
+    if (fromWordbook) {
+      setActiveDeckView(null);
+      setActiveTab("wordbook");
+      setWordbookView("home");
+    } else {
+      setActiveTab("words");
+      const cat = selectedCategory?.trim();
+      if (!cat) {
+        setActiveDeckView(null);
+      } else if (cat === "all") {
+        setActiveDeckView("all");
+      } else {
+        setActiveDeckView(cat);
+      }
+    }
+  }
+
+  function navigateToDeckFromWordDetail(deckLabel: string) {
+    setSelectedWordCard(null);
+    setActiveTab("words");
+    setDeckSearchQuery("");
+    setWordbookSearchQuery("");
+    const trimmed = deckLabel.trim();
+    if (trimmed === "Tüm Kelimeler" || trimmed.toLowerCase() === "all") {
+      setActiveDeckView("all");
+    } else {
+      setActiveDeckView(trimmed);
+    }
+  }
+
+  function switchTab(next: "words" | "wordbook") {
+    setTestSession(null);
+    setMixedStudy(null);
+    clearWritingSessionState();
+    clearFlashcardSessionState();
+    setSelectedWordCard(null);
+    setIsAnswerVisible(false);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setPendingWritingReview(null);
+    setIsWritingChecked(false);
+    setStudyScope({ type: "normal" });
+    setDeckSearchQuery("");
+    setWordbookSearchQuery("");
+    setActiveDeckView(null);
+    if (next === "words") {
+      setActiveTab("words");
+    } else {
+      setWordbookView("home");
+      setActiveTab("wordbook");
+    }
+  }
+
+  const deckDetailCards = useMemo(() => {
+    if (activeDeckView === "all") return cards;
+    if (activeDeckView === null) return [];
+    return cards.filter((card) => card.category === activeDeckView);
+  }, [cards, activeDeckView]);
+
+  const filteredDeckDetailCards = useMemo(() => {
+    const q = normalizeSearchValue(deckSearchQuery);
+    if (!q) return deckDetailCards;
+    return deckDetailCards.filter(
+      (card) =>
+        normalizeSearchValue(card.back).includes(q) || normalizeSearchValue(card.front).includes(q),
+    );
+  }, [deckDetailCards, deckSearchQuery]);
+
+  const filteredWordbookActiveList = useMemo(
+    () => filterWordbookCardsBySearch(wordbookActiveList, wordbookSearchQuery),
+    [wordbookActiveList, wordbookSearchQuery],
+  );
+
+  const filteredDueFlashcardCards = useMemo(
+    () => filterWordbookCardsBySearch(wordbookDueFlashcardCards, wordbookSearchQuery),
+    [wordbookDueFlashcardCards, wordbookSearchQuery],
+  );
+
+  const filteredDueWritingCards = useMemo(
+    () => filterWordbookCardsBySearch(wordbookDueWritingCards, wordbookSearchQuery),
+    [wordbookDueWritingCards, wordbookSearchQuery],
+  );
+
+  const testCurrentCard = useMemo(() => {
+    if (!testSession?.direction || testSession.isComplete) return undefined;
+    const id = testSession.cardIds[testSession.currentIndex];
+    if (!id) return undefined;
+    return cards.find((c) => c.id === id);
+  }, [cards, testSession]);
+
+  function enterDeckDetail(view: string | "all") {
+    setDeckSearchQuery("");
+    setActiveDeckView(view);
+  }
+
+  function beginTestModeSetup() {
+    if (activeDeckView === null) return;
+    const ids = deckDetailCards.map((c) => c.id);
+    if (ids.length === 0) return;
+    setSelectedWordCard(null);
+    setMixedStudy(null);
+    setTestSession({
+      isActive: true,
+      category: activeDeckView === "all" ? "all" : activeDeckView,
+      direction: null,
+      cardIds: ids,
+      currentIndex: 0,
+      currentOptions: [],
+      selectedAnswer: null,
+      isAnswered: false,
+      correctCount: 0,
+      wrongCardIds: [],
+      isComplete: false,
+    });
+    setActiveTab("test");
+  }
+
+  function leaveTestMode() {
+    const cat = testSession?.category;
+    setTestSession(null);
+    setActiveTab("words");
+    if (cat === "all") setActiveDeckView("all");
+    else if (typeof cat === "string" && cat !== "") setActiveDeckView(cat);
+  }
+
+  function startMixedStudyFromDeck() {
+    if (activeDeckView === null) return;
+    const ordered = deckDetailCards;
+    if (ordered.length === 0) return;
+    clearWritingSessionState();
+    clearFlashcardSessionState();
+    setTestSession(null);
+    setIsAnswerVisible(false);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setPendingWritingReview(null);
+    setIsWritingChecked(false);
+    setStudyScope({ type: "normal" });
+    const returnCategory = activeDeckView === "all" ? "all" : activeDeckView;
+    setSelectedCategory(returnCategory === "all" ? "all" : returnCategory);
+    setActiveDeckView(null);
+    const cardIds = ordered.map((c) => c.id);
+    setMixedStudy({
+      phase: "flashcard",
+      cardIds,
+      batchIndex: 0,
+      batchSize: 5,
+      flashcardIndex: 0,
+      writingQueueIds: [],
+      returnCategory,
+    });
+    setActiveTab("flashcard");
+    const firstSlice = getMixedBatchSlice({
+      cardIds,
+      batchIndex: 0,
+      batchSize: 5,
+    });
+    const fid = firstSlice[0];
+    setCurrentIndex(fid ? getCardIndexById(cards, fid) : -1);
+    setIsAnswerVisible(false);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setPendingWritingReview(null);
+    setIsWritingChecked(false);
+  }
+
+  function finishMixedStudyToDeckDetail() {
+    if (!mixedStudy) return;
+    const ret = mixedStudy.returnCategory;
+    setMixedStudy(null);
+    setActiveTab("words");
+    setStudyScope({ type: "normal" });
+    const catForPicker = ret === "all" ? "all" : ret;
+    setSelectedCategory(catForPicker);
+    if (ret === "all") {
+      setActiveDeckView("all");
+    } else {
+      setActiveDeckView(ret);
+    }
+    setCurrentIndex(
+      pickNextCardIndex(
+        cards,
+        sessionQueues.flashcard,
+        queueCooldowns.flashcard,
+        catForPicker,
+        "flashcard",
+        { type: "normal" },
+      ),
+    );
+    setIsAnswerVisible(false);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setPendingWritingReview(null);
+    setIsWritingChecked(false);
+  }
+
+  function handleTestDirectionPick(direction: TestDirection) {
+    setTestSession((s) => {
+      if (!s) return s;
+      const ordered = orderCardsByIds(s.cardIds, cards);
+      const firstId = s.cardIds[0];
+      const firstCard = firstId ? cards.find((c) => c.id === firstId) : undefined;
+      const currentOptions =
+        firstCard && ordered.length > 0
+          ? buildTestMcqOptions(firstCard, ordered, cards, direction)
+          : [];
+      return {
+        ...s,
+        direction,
+        currentIndex: 0,
+        currentOptions,
+        selectedAnswer: null,
+        isAnswered: false,
+        correctCount: 0,
+        wrongCardIds: [],
+        isComplete: false,
+      };
+    });
+  }
+
+  function handleTestOptionPick(answer: string) {
+    if (!testSession?.direction || testSession.isAnswered || testSession.isComplete) return;
+    const id = testSession.cardIds[testSession.currentIndex];
+    const card = cards.find((c) => c.id === id);
+    if (!card) return;
+    const correct = testCorrectAnswer(card, testSession.direction);
+    const isCorrect = answer.trim() === correct.trim();
+    setTestSession((s) => {
+      if (!s?.direction || s.isAnswered) return s;
+      const wrongCardIds = [...s.wrongCardIds];
+      if (!isCorrect && !wrongCardIds.includes(card.id)) wrongCardIds.push(card.id);
+      return {
+        ...s,
+        selectedAnswer: answer,
+        isAnswered: true,
+        correctCount: isCorrect ? s.correctCount + 1 : s.correctCount,
+        wrongCardIds,
+      };
+    });
+  }
+
+  function handleTestNext() {
+    setTestSession((s) => {
+      if (!s?.isAnswered || !s.direction) return s;
+      const last = s.currentIndex >= s.cardIds.length - 1;
+      if (last) {
+        return { ...s, isComplete: true };
+      }
+      const nextIndex = s.currentIndex + 1;
+      const ordered = orderCardsByIds(s.cardIds, cards);
+      const nextId = s.cardIds[nextIndex];
+      const nextCard = nextId ? cards.find((c) => c.id === nextId) : undefined;
+      const currentOptions =
+        nextCard && ordered.length > 0
+          ? buildTestMcqOptions(nextCard, ordered, cards, s.direction)
+          : [];
+      return {
+        ...s,
+        currentIndex: nextIndex,
+        currentOptions,
+        selectedAnswer: null,
+        isAnswered: false,
+      };
+    });
+  }
+
+  function closeDeckDetail() {
+    setDeckSearchQuery("");
+    setActiveDeckView(null);
+  }
+
+  function insertFinnishCharacter(char: string) {
+    if (isWritingChecked) return;
+
+    const input = writingInputRef.current;
+
+    if (!input) {
+      setWritingInput((value) => value + char);
+      return;
+    }
+
+    const start = input.selectionStart ?? writingInput.length;
+    const end = input.selectionEnd ?? writingInput.length;
+    const nextValue = writingInput.slice(0, start) + char + writingInput.slice(end);
+
+    setWritingInput(nextValue);
+
+    requestAnimationFrame(() => {
+      input.focus();
+      const nextCursor = start + char.length;
+      input.setSelectionRange(nextCursor, nextCursor);
+    });
+  }
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (activeTab === "test") return;
+    if (mixedStudy && (mixedStudy.phase === "flashcard" || mixedStudy.phase === "writing")) {
+      return;
+    }
+    if (mixedStudy?.phase === "complete") {
+      return;
+    }
+    if (activeTab === "writing" && isWritingSessionComplete) {
+      setIsAnswerVisible(false);
+      setWritingFeedback(null);
+      setWritingInput("");
+      setPendingWritingReview(null);
+      setIsWritingChecked(false);
+      return;
+    }
+    if (activeTab === "flashcard" && isFlashcardSessionComplete) {
+      setIsAnswerVisible(false);
+      setWritingFeedback(null);
+      setWritingInput("");
+      setPendingWritingReview(null);
+      setIsWritingChecked(false);
+      return;
+    }
+    if (activeTab === "writing" && writingSessionCardIds.length > 0) {
+      const freshSession =
+        writingSessionCompletedIds.length === 0 && writingRetryQueue.length === 0;
+      setCurrentIndex(
+        freshSession
+          ? getCardIndexById(cards, writingSessionCardIds[0])
+          : pickNextOrderedSessionCardIndex(
+              cards,
+              writingSessionCardIds,
+              writingSessionCompletedIds,
+              writingRetryQueue,
+            ),
+      );
+    } else if (activeTab === "flashcard" && flashcardSessionCardIds.length > 0) {
+      const freshSession =
+        flashcardSessionCompletedIds.length === 0 && flashcardRetryQueue.length === 0;
+      setCurrentIndex(
+        freshSession
+          ? getCardIndexById(cards, flashcardSessionCardIds[0])
+          : pickNextOrderedSessionCardIndex(
+              cards,
+              flashcardSessionCardIds,
+              flashcardSessionCompletedIds,
+              flashcardRetryQueue,
+            ),
+      );
+    } else {
+      setCurrentIndex(
+        pickNextCardIndex(
+          cards,
+          sessionQueues[activeMode],
+          queueCooldowns[activeMode],
+          selectedCategory,
+          activeMode,
+          studyScope,
+        ),
+      );
+    }
+    setIsAnswerVisible(false);
+    setWritingFeedback(null);
+    setWritingInput("");
+    setPendingWritingReview(null);
+    setIsWritingChecked(false);
+  }, [
+    activeTab,
+    studyScope,
+    hydrated,
+    isWritingSessionComplete,
+    isFlashcardSessionComplete,
+    writingSessionCardIds,
+    flashcardSessionCardIds,
+    mixedStudy,
+  ]);
+
+  useEffect(() => {
+    setWordbookSearchQuery("");
+  }, [wordbookView]);
+
+  function renderDebugProgressPanel(card: Card) {
+    const fc = card.progress.flashcard;
+    const wr = card.progress.writing;
+    return (
+      <div className="debug-progress-panel" role="note" aria-label="Debug test bilgisi">
+        <p className="debug-progress-panel-title">Debug / Test Bilgisi</p>
+        <ul className="debug-progress-panel-list">
+          <li>
+            <span className="debug-progress-panel-label">Aktif scope:</span> {studyScope.type}
+          </li>
+          <li>
+            <span className="debug-progress-panel-label">Kategori:</span> {selectedCategory}
+          </li>
+          <li>
+            <span className="debug-progress-panel-label">Flashcard dueDate:</span> {formatDebugDue(fc.dueDate)}
+          </li>
+          <li>
+            <span className="debug-progress-panel-label">Yazma dueDate:</span> {formatDebugDue(wr.dueDate)}
+          </li>
+          <li>
+            <span className="debug-progress-panel-label">Flashcard interval:</span> {fc.interval}
+          </li>
+          <li>
+            <span className="debug-progress-panel-label">Yazma interval:</span> {wr.interval}
+          </li>
+          <li>
+            <span className="debug-progress-panel-label">Flashcard mistakeCount:</span> {fc.mistakeCount}
+          </li>
+          <li>
+            <span className="debug-progress-panel-label">Yazma mistakeCount:</span> {wr.mistakeCount}
+          </li>
+        </ul>
+      </div>
+    );
+  }
+
+  function renderTestMode() {
+    if (!testSession) return null;
+    const deckTitle = testSession.category === "all" ? "Tüm Kelimeler" : testSession.category;
+    const backLine =
+      testSession.category === "all" ? "← Tüm Kelimeler'e dön" : `← ${deckTitle} destesine dön`;
+
+    if (testSession.isComplete) {
+      const total = testSession.cardIds.length;
+      const wrongCount = total - testSession.correctCount;
+      return (
+        <div className="test-mode-page">
+          <button type="button" className="btn btn-ghost deck-detail-back" onClick={leaveTestMode}>
+            {backLine}
+          </button>
+          <div className="mvp-card test-result-card">
+            <h2 className="deck-detail-title">Test tamamlandı ✅</h2>
+            <p className="deck-detail-count">
+              Skor: {testSession.correctCount} / {total} doğru
+            </p>
+            <p className="deck-detail-count">Yanlış yapılan kelime sayısı: {wrongCount}</p>
+            <button type="button" className="btn btn-primary" onClick={leaveTestMode}>
+              {backLine}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (testSession.direction === null) {
+      return (
+        <div className="test-mode-page">
+          <button type="button" className="btn btn-ghost deck-detail-back" onClick={leaveTestMode}>
+            ← Desteye dön
+          </button>
+          <div className="mvp-card test-setup-card">
+            <h2 className="deck-detail-title">Test yönünü seç</h2>
+            <div className="test-direction-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => handleTestDirectionPick("fi-to-tr")}
+              >
+                Fince → Türkçe
+              </button>
+              <button
+                type="button"
+                className="btn btn-success"
+                onClick={() => handleTestDirectionPick("tr-to-fi")}
+              >
+                Türkçe → Fince
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const card = testCurrentCard;
+    if (!card) {
+      return (
+        <div className="test-mode-page">
+          <button type="button" className="btn btn-ghost deck-detail-back" onClick={leaveTestMode}>
+            {backLine}
+          </button>
+          <p className="deck-detail-count">Kart bulunamadı.</p>
+        </div>
+      );
+    }
+
+    const dirLabel =
+      testSession.direction === "fi-to-tr" ? "Fince → Türkçe" : "Türkçe → Fince";
+    const qText = testQuestionText(card, testSession.direction);
+    const correct = testCorrectAnswer(card, testSession.direction);
+    const total = testSession.cardIds.length;
+    const n = testSession.currentIndex + 1;
+
+    return (
+      <div className="test-mode-page">
+        <button type="button" className="btn btn-ghost deck-detail-back" onClick={leaveTestMode}>
+          {backLine}
+        </button>
+        <h2 className="deck-detail-title test-mode-title">Test Modu</h2>
+        <p className="deck-detail-count test-mode-meta">
+          {deckTitle}
+          <br />
+          {dirLabel}
+          <br />
+          Soru {n} / {total}
+        </p>
+        <div className="mvp-card test-question-card">
+          <p className="test-question-word">{qText}</p>
+        </div>
+        <div className="test-options">
+          {testSession.currentOptions.map((opt, i) => {
+            const answered = testSession.isAnswered;
+            const isCorrectOpt = opt.trim() === correct.trim();
+            const isPicked = testSession.selectedAnswer?.trim() === opt.trim();
+            let cn = "btn test-option";
+            if (answered) {
+              if (isCorrectOpt) cn += " test-option-correct";
+              else if (isPicked) cn += " test-option-wrong";
+              else cn += " test-option-disabled";
+            }
+            return (
+              <button
+                key={`${i}-${opt}`}
+                type="button"
+                className={cn}
+                disabled={answered}
+                onClick={() => handleTestOptionPick(opt)}
+              >
+                {opt}
+              </button>
+            );
+          })}
+        </div>
+        {testSession.isAnswered && (
+          <div className="test-feedback">
+            {testSession.selectedAnswer?.trim() === correct.trim() ? (
+              <p>Doğru ✅</p>
+            ) : (
+              <>
+                <p>Yanlış 🌿</p>
+                <p>Doğru cevap: {correct}</p>
+              </>
+            )}
+            <button type="button" className="btn btn-primary" onClick={handleTestNext}>
+              Sonraki
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (!hydrated) {
+    return (
+      <main className="mvp-shell">
+        <section className="mvp-card">
+          <p>Yükleniyor...</p>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mvp-shell">
+      <section className="mvp-panel">
+        <header className="mvp-header">
+          <p className="mvp-eyebrow">Dil Öğrenme MVP</p>
+          <h1>Türkçe → Fince Öğrenme</h1>
+          <p className="mvp-subtitle">
+            Cevabı aç, kendini değerlendir. Pekişmesi gereken kelimeler daha sık tekrar gelir.
+          </p>
+        </header>
+
+        <div className="tabs-row">
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === "words" || activeTab === "test" ? "tab-btn-active" : ""}`}
+            onClick={() => switchTab("words")}
+          >
+            Kelimeler
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === "wordbook" ? "tab-btn-active" : ""}`}
+            onClick={() => switchTab("wordbook")}
+          >
+            Kelime Defteri
+          </button>
+        </div>
+
+        {(activeTab === "flashcard" || activeTab === "writing") && (
+          <>
+            <div className="study-session-nav">
+              <button type="button" className="btn btn-ghost deck-detail-back" onClick={leaveStudySession}>
+                {(() => {
+                  if (studyScope.type !== "normal") return "← Kelime Defteri'ne dön";
+                  const cat = selectedCategory?.trim();
+                  if (!cat) return "← Kelimelere dön";
+                  if (cat === "all") return "← Tüm Kelimeler'e dön";
+                  return `← ${cat} destesine dön`;
+                })()}
+              </button>
+            </div>
+            {studyScope.type !== "normal" && (
+              <div className="study-scope-banner mvp-card">
+                <p className="study-scope-banner-title">
+                  {studyScope.type === "wordbook-due"
+                    ? "Bugün Tekrar Edilecekler"
+                    : studyScope.type === "wordbook-today"
+                      ? "Bugün Çalışılan Kelimeler"
+                      : "Tüm Çalışılan Kelimeler"}
+                </p>
+                <p className="study-scope-banner-sub">
+                  {studyScope.type === "wordbook-due"
+                    ? "Zamanı gelen kelimeleri tekrar ediyorsun."
+                    : "Bu serbest tekrardır. Doğru cevaplar tekrar tarihini ileri taşımaz."}
+                </p>
+                {studyScope.category && (
+                  <p className="study-scope-banner-sub study-scope-banner-category">
+                    Kategori: {studyScope.category}
+                  </p>
+                )}
+              </div>
+            )}
+            {studyScope.type === "normal" && (
+              <p className="study-deck-context">
+                {selectedCategory === "all" ? "Tüm Kelimeler çalışılıyor" : `${selectedCategory} destesi çalışılıyor`}
+              </p>
+            )}
+            <div className="stats-grid">
+              <div className="stat-box">
+                <span>Toplam Kart</span>
+                <strong>{stats.totalCount}</strong>
+              </div>
+              <div className="stat-box">
+                <span>Sıradaki Tekrar</span>
+                <strong>{stats.dueCount}</strong>
+              </div>
+              <div className="stat-box">
+                <span>Zorlandıklarım</span>
+                <strong>{stats.wrongCount}</strong>
+              </div>
+              <div className="stat-box">
+                <span>Oturum Tekrarı</span>
+                <strong>{stats.sessionRepeatCount}</strong>
+              </div>
+            </div>
+          </>
+        )}
+
+        {(activeTab === "words" || activeTab === "test") &&
+          (activeTab === "test" && testSession ? (
+            renderTestMode()
+          ) : selectedWordCard && detailWordCard ? (
+            <WordDetailPageView
+              card={detailWordCard}
+              backLabel={wordDetailBackLabel}
+              onClose={() => setSelectedWordCard(null)}
+              onDeckChipClick={navigateToDeckFromWordDetail}
+            />
+          ) : (
+            <>
+              {activeDeckView === null && (
+          <div className="deck-grid">
+            <button
+              type="button"
+              className="deck-card deck-card-clickable"
+              onClick={() => enterDeckDetail("all")}
+            >
+              <h2 className="deck-card-title">Tüm Kelimeler</h2>
+              <div className="deck-card-meta">
+                <div>{allDeckStats.total} kelime</div>
+                <div>
+                  {allDeckStats.flashDue === 0
+                    ? "Flashcard: bugün hazır kelime yok"
+                    : `Flashcard: bugün ${allDeckStats.flashDue} hazır`}
+                </div>
+                <div>
+                  {allDeckStats.writeDue === 0
+                    ? "Yazma: bugün hazır kelime yok"
+                    : `Yazma: bugün ${allDeckStats.writeDue} hazır`}
+                </div>
+              </div>
+            </button>
+
+            {deckStatsByCategory.map((deck) => (
+              <button
+                type="button"
+                key={deck.category}
+                className="deck-card deck-card-clickable"
+                onClick={() => enterDeckDetail(deck.category)}
+              >
+                <h2 className="deck-card-title">{deck.category}</h2>
+                <div className="deck-card-meta">
+                  <div>{deck.total} kelime</div>
+                  <div>
+                    {deck.flashDue === 0
+                      ? "Flashcard: bugün hazır kelime yok"
+                      : `Flashcard: bugün ${deck.flashDue} hazır`}
+                  </div>
+                  <div>
+                    {deck.writeDue === 0
+                      ? "Yazma: bugün hazır kelime yok"
+                      : `Yazma: bugün ${deck.writeDue} hazır`}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+
+              {activeDeckView !== null && (
+          <div className="deck-detail">
+            <div className="deck-detail-header">
+              <button type="button" className="btn btn-ghost deck-detail-back" onClick={closeDeckDetail}>
+                ← Kelimeler
+              </button>
+              <div className="deck-detail-header-main">
+                <div className="deck-detail-title-block">
+                  <h2 className="deck-detail-title">
+                    {activeDeckView === "all" ? "Tüm Kelimeler" : activeDeckView}
+                  </h2>
+                  <p className="deck-detail-count">
+                    {normalizeSearchValue(deckSearchQuery)
+                      ? `${filteredDeckDetailCards.length} / ${deckDetailCards.length} kelime`
+                      : `${deckDetailCards.length} kelime`}
+                  </p>
+                </div>
+                <div className="deck-detail-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => openStudyForDeck(activeDeckView === "all" ? "all" : activeDeckView, "flashcard")}
+                  >
+                    Flashcard ile çalış
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-success"
+                    onClick={() => openStudyForDeck(activeDeckView === "all" ? "all" : activeDeckView, "writing")}
+                  >
+                    Yazarak çalış
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={deckDetailCards.length === 0}
+                    onClick={beginTestModeSetup}
+                  >
+                    Test çöz
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-warning"
+                    disabled={deckDetailCards.length === 0}
+                    onClick={startMixedStudyFromDeck}
+                  >
+                    Karma çalış
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="deck-search">
+              <input
+                id="deck-search-input"
+                type="search"
+                className="text-input deck-search-input"
+                placeholder="Kelime ara..."
+                aria-label="Kelime ara"
+                value={deckSearchQuery}
+                onChange={(event) => setDeckSearchQuery(event.target.value)}
+                autoComplete="off"
+              />
+            </div>
+            {normalizeSearchValue(deckSearchQuery) && filteredDeckDetailCards.length === 0 ? (
+              <p className="deck-search-empty">Aramanızla eşleşen kelime yok.</p>
+            ) : (
+              <ul className="deck-word-list">
+                {filteredDeckDetailCards.map((card) => (
+                  <li
+                    key={card.id}
+                    className="deck-word-list-item word-row-clickable"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedWordCard(card)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelectedWordCard(card);
+                      }
+                    }}
+                  >
+                    <div className="deck-word-row">
+                      <span className="deck-word-fi">{card.back}</span>
+                      <span className="deck-word-tr">{card.front}</span>
+                      <span className="word-status-pill">{getWordStudyStatus(card)}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+            </>
+          ))}
+
+        {activeTab === "wordbook" &&
+          (selectedWordCard && detailWordCard ? (
+            <WordDetailPageView
+              card={detailWordCard}
+              backLabel={wordDetailBackLabel}
+              onClose={() => setSelectedWordCard(null)}
+              onDeckChipClick={navigateToDeckFromWordDetail}
+            />
+          ) : (
+            <>
+              {wordbookView === "home" && (
+          <div className="wordbook-home deck-grid">
+            <button
+              type="button"
+              className="deck-card deck-card-clickable wordbook-card"
+              onClick={() => setWordbookView("due")}
+            >
+              <h2 className="deck-card-title wordbook-card-title">Bugün Tekrar Edilecekler</h2>
+              <p className="deck-card-meta">Zamanı gelen kelimeler</p>
+              <p className="wordbook-card-due-split">
+                Flashcard: {wordbookDueFlashcardCards.length}
+                <br />
+                Yazma: {wordbookDueWritingCards.length}
+              </p>
+              <p className="wordbook-card-count">{wordbookDueUniqueCount}</p>
+            </button>
+            <button
+              type="button"
+              className="deck-card deck-card-clickable wordbook-card"
+              onClick={() => setWordbookView("today")}
+            >
+              <h2 className="deck-card-title wordbook-card-title">Bugün Çalışılan Kelimeler</h2>
+              <p className="deck-card-meta">Bugün temas ettiğin kelimeler</p>
+              <p className="wordbook-card-count">{wordbookTodayCards.length}</p>
+            </button>
+            <button
+              type="button"
+              className="deck-card deck-card-clickable wordbook-card"
+              onClick={() => setWordbookView("all")}
+            >
+              <h2 className="deck-card-title wordbook-card-title">Tüm Çalışılan Kelimeler</h2>
+              <p className="deck-card-meta">Bugüne kadar çalıştığın kelimeler</p>
+              <p className="wordbook-card-count">{wordbookAllStudiedCards.length}</p>
+            </button>
+          </div>
+        )}
+
+              {wordbookView !== "home" && (
+          <div className="wordbook-list-view">
+            <div className="wordbook-list-header">
+              <button type="button" className="btn btn-ghost deck-detail-back" onClick={() => setWordbookView("home")}>
+                ← Kelime Defteri
+              </button>
+              <h2 className="wordbook-list-title">
+                {wordbookView === "due"
+                  ? "Bugün Tekrar Edilecekler"
+                  : wordbookView === "today"
+                    ? "Bugün Çalışılan Kelimeler"
+                    : "Tüm Çalışılan Kelimeler"}
+              </h2>
+            </div>
+            {wordbookView !== "due" && (
+              <div className="wordbook-search">
+                <input
+                  id="wordbook-search-input"
+                  type="search"
+                  className="text-input wordbook-search-input"
+                  placeholder="Kelime ara..."
+                  aria-label="Kelime ara"
+                  value={wordbookSearchQuery}
+                  onChange={(event) => setWordbookSearchQuery(event.target.value)}
+                  autoComplete="off"
+                />
+              </div>
+            )}
+            {wordbookView === "due" && (
+              <>
+                {wordbookDueFlashcardCards.length === 0 && wordbookDueWritingCards.length === 0 ? (
+                  <p className="wordbook-empty">Bugün tekrar edilecek kelime yok.</p>
+                ) : (
+                  <>
+                    <div className="wordbook-search">
+                      <input
+                        id="wordbook-search-due-input"
+                        type="search"
+                        className="text-input wordbook-search-input"
+                        placeholder="Kelime ara..."
+                        aria-label="Kelime ara"
+                        value={wordbookSearchQuery}
+                        onChange={(event) => setWordbookSearchQuery(event.target.value)}
+                        autoComplete="off"
+                      />
+                    </div>
+                    {normalizeSearchValue(wordbookSearchQuery) &&
+                      filteredDueFlashcardCards.length === 0 &&
+                      filteredDueWritingCards.length === 0 && (
+                        <p className="wordbook-search-empty">Aramanızla eşleşen kelime yok.</p>
+                      )}
+                    {!(
+                      normalizeSearchValue(wordbookSearchQuery) &&
+                      filteredDueFlashcardCards.length === 0 &&
+                      filteredDueWritingCards.length === 0
+                    ) && (
+                      <>
+                        <section className="wordbook-due-mode-section mvp-card">
+                          <div className="wordbook-due-mode-header">
+                            <h3 className="wordbook-due-mode-title">Flashcard Tekrarları</h3>
+                            <p className="wordbook-due-mode-count">{filteredDueFlashcardCards.length} kelime</p>
+                          </div>
+                          {wordbookDueFlashcardCards.length === 0 ? (
+                            <p className="wordbook-empty">Bugün için flashcard tekrarı yok.</p>
+                          ) : (
+                            <>
+                              <div className="wordbook-due-mode-action">
+                                <button
+                                  type="button"
+                                  className="btn btn-primary"
+                                  disabled={filteredDueFlashcardCards.length === 0}
+                                  onClick={() => startWordbookStudy("wordbook-due", "flashcard")}
+                                >
+                                  Flashcard tekrarlarını başlat
+                                </button>
+                              </div>
+                              {normalizeSearchValue(wordbookSearchQuery) &&
+                              filteredDueFlashcardCards.length === 0 ? (
+                                <p className="wordbook-search-empty">Eşleşen flashcard tekrarı yok.</p>
+                              ) : (
+                                <ul className="wordbook-list">
+                                  {filteredDueFlashcardCards.map((card, index) => {
+                                    const prev = index > 0 ? filteredDueFlashcardCards[index - 1] : null;
+                                    const showGroup = !prev || prev.category !== card.category;
+                                    return (
+                                      <li key={card.id} className="wordbook-list-item">
+                                        {showGroup && (
+                                          <div className="wordbook-group-head wordbook-group-head-row">
+                                            <span className="wordbook-group-title">{card.category}</span>
+                                            <div className="wordbook-group-actions">
+                                              <button
+                                                type="button"
+                                                className="btn btn-ghost wordbook-group-btn"
+                                                onClick={() =>
+                                                  startWordbookStudy("wordbook-due", "flashcard", card.category)
+                                                }
+                                              >
+                                                Flashcard
+                                              </button>
+                                            </div>
+                                          </div>
+                                        )}
+                                        <div
+                                          className="wordbook-row word-row-clickable"
+                                          role="button"
+                                          tabIndex={0}
+                                          onClick={() => setSelectedWordCard(card)}
+                                          onKeyDown={(event) => {
+                                            if (event.key === "Enter" || event.key === " ") {
+                                              event.preventDefault();
+                                              setSelectedWordCard(card);
+                                            }
+                                          }}
+                                        >
+                                          <span className="wordbook-fi">{card.back}</span>
+                                          <span className="wordbook-tr">{card.front}</span>
+                                          <span className="wordbook-category">{card.category}</span>
+                                          <span className="word-status-pill">{getWordStudyStatus(card)}</span>
+                                        </div>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
+                            </>
+                          )}
+                        </section>
+                        <section className="wordbook-due-mode-section mvp-card">
+                          <div className="wordbook-due-mode-header">
+                            <h3 className="wordbook-due-mode-title">Yazma Pratiği Tekrarları</h3>
+                            <p className="wordbook-due-mode-count">{filteredDueWritingCards.length} kelime</p>
+                          </div>
+                          {wordbookDueWritingCards.length === 0 ? (
+                            <p className="wordbook-empty">Bugün için yazma pratiği tekrarı yok.</p>
+                          ) : (
+                            <>
+                              <div className="wordbook-due-mode-action">
+                                <button
+                                  type="button"
+                                  className="btn btn-success"
+                                  disabled={filteredDueWritingCards.length === 0}
+                                  onClick={() => startWordbookStudy("wordbook-due", "writing")}
+                                >
+                                  Yazma tekrarlarını başlat
+                                </button>
+                              </div>
+                              {normalizeSearchValue(wordbookSearchQuery) &&
+                              filteredDueWritingCards.length === 0 ? (
+                                <p className="wordbook-search-empty">Eşleşen yazma tekrarı yok.</p>
+                              ) : (
+                                <ul className="wordbook-list">
+                                  {filteredDueWritingCards.map((card, index) => {
+                                    const prev = index > 0 ? filteredDueWritingCards[index - 1] : null;
+                                    const showGroup = !prev || prev.category !== card.category;
+                                    return (
+                                      <li key={card.id} className="wordbook-list-item">
+                                        {showGroup && (
+                                          <div className="wordbook-group-head wordbook-group-head-row">
+                                            <span className="wordbook-group-title">{card.category}</span>
+                                            <div className="wordbook-group-actions">
+                                              <button
+                                                type="button"
+                                                className="btn btn-ghost wordbook-group-btn"
+                                                onClick={() =>
+                                                  startWordbookStudy("wordbook-due", "writing", card.category)
+                                                }
+                                              >
+                                                Yazarak
+                                              </button>
+                                            </div>
+                                          </div>
+                                        )}
+                                        <div
+                                          className="wordbook-row word-row-clickable"
+                                          role="button"
+                                          tabIndex={0}
+                                          onClick={() => setSelectedWordCard(card)}
+                                          onKeyDown={(event) => {
+                                            if (event.key === "Enter" || event.key === " ") {
+                                              event.preventDefault();
+                                              setSelectedWordCard(card);
+                                            }
+                                          }}
+                                        >
+                                          <span className="wordbook-fi">{card.back}</span>
+                                          <span className="wordbook-tr">{card.front}</span>
+                                          <span className="wordbook-category">{card.category}</span>
+                                          <span className="word-status-pill">{getWordStudyStatus(card)}</span>
+                                        </div>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
+                            </>
+                          )}
+                        </section>
+                      </>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+            {wordbookView === "today" && wordbookActiveList.length > 0 && (
+              <div className="wordbook-due-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => startWordbookStudy("wordbook-today", "flashcard")}
+                >
+                  Bugün çalışılanları Flashcard ile tekrar et
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-success"
+                  onClick={() => startWordbookStudy("wordbook-today", "writing")}
+                >
+                  Bugün çalışılanları Yazarak tekrar et
+                </button>
+              </div>
+            )}
+            {wordbookView === "all" && wordbookActiveList.length > 0 && (
+              <div className="wordbook-due-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => startWordbookStudy("wordbook-all", "flashcard")}
+                >
+                  Tümünü Flashcard ile tekrar et
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-success"
+                  onClick={() => startWordbookStudy("wordbook-all", "writing")}
+                >
+                  Tümünü Yazarak tekrar et
+                </button>
+              </div>
+            )}
+            {wordbookView === "today" && wordbookActiveList.length === 0 && (
+              <p className="wordbook-empty">Bugün henüz kelime çalışmadın.</p>
+            )}
+            {wordbookView === "all" && wordbookActiveList.length === 0 && (
+              <p className="wordbook-empty">
+                Henüz Kelime Defteri&apos;nde kelime yok. Flashcard veya Yazma Pratiği ile kelime çalıştıkça burada
+                görünecek.
+              </p>
+            )}
+            {wordbookView !== "due" &&
+              wordbookActiveList.length > 0 &&
+              normalizeSearchValue(wordbookSearchQuery) &&
+              filteredWordbookActiveList.length === 0 && (
+                <p className="wordbook-search-empty">Aramanızla eşleşen kelime yok.</p>
+              )}
+            {wordbookView !== "due" &&
+              wordbookActiveList.length > 0 &&
+              (!normalizeSearchValue(wordbookSearchQuery) || filteredWordbookActiveList.length > 0) && (
+                <ul className="wordbook-list">
+                  {filteredWordbookActiveList.map((card, index) => {
+                    const prev = index > 0 ? filteredWordbookActiveList[index - 1] : null;
+                    const showGroup = !prev || prev.category !== card.category;
+                    return (
+                      <li key={card.id} className="wordbook-list-item">
+                        {showGroup && wordbookView === "today" && (
+                          <div className="wordbook-group-head wordbook-group-head-row">
+                            <span className="wordbook-group-title">{card.category}</span>
+                            <div className="wordbook-group-actions">
+                              <button
+                                type="button"
+                                className="btn btn-ghost wordbook-group-btn"
+                                onClick={() => startWordbookStudy("wordbook-today", "flashcard", card.category)}
+                              >
+                                Flashcard
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost wordbook-group-btn"
+                                onClick={() => startWordbookStudy("wordbook-today", "writing", card.category)}
+                              >
+                                Yazarak
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        {showGroup && wordbookView === "all" && (
+                          <div className="wordbook-group-head wordbook-group-head-row">
+                            <span className="wordbook-group-title">{card.category}</span>
+                            <div className="wordbook-group-actions">
+                              <button
+                                type="button"
+                                className="btn btn-ghost wordbook-group-btn"
+                                onClick={() => startWordbookStudy("wordbook-all", "flashcard", card.category)}
+                              >
+                                Flashcard
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost wordbook-group-btn"
+                                onClick={() => startWordbookStudy("wordbook-all", "writing", card.category)}
+                              >
+                                Yazarak
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        <div
+                          className="wordbook-row word-row-clickable"
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => setSelectedWordCard(card)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              setSelectedWordCard(card);
+                            }
+                          }}
+                        >
+                          <span className="wordbook-fi">{card.back}</span>
+                          <span className="wordbook-tr">{card.front}</span>
+                          <span className="wordbook-category">{card.category}</span>
+                          <span className="word-status-pill">{getWordStudyStatus(card)}</span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+          </div>
+        )}
+            </>
+          ))}
+
+        {activeTab === "flashcard" && mixedStudy?.phase === "complete" && (
+          <article className="mvp-card">
+            <p>Karma çalışma tamamlandı ✅</p>
+            <button type="button" className="btn btn-primary" onClick={finishMixedStudyToDeckDetail}>
+              Deste detayına dön
+            </button>
+          </article>
+        )}
+
+        {activeTab === "flashcard" && isFlashcardSessionComplete && !mixedStudy && (
+          <article className="mvp-card">
+            <p>Flashcard çalışması tamamlandı ✅</p>
+          </article>
+        )}
+
+        {activeTab === "flashcard" && currentCard && !isFlashcardSessionComplete && mixedStudy?.phase !== "complete" && (
+          <>
+            <article className="mvp-card">
+              <div className="card-meta">
+                <span>Aktif Kart</span>
+                <span>Kategori: {currentCard.category}</span>
+              </div>
+
+              <h2 className="card-label">Türkçe</h2>
+              <p className="card-main">{currentCard.front}</p>
+
+              <div className="answer-box">
+                <h3 className="card-label">Fince</h3>
+                <p className="card-answer">
+                  {isAnswerVisible ? currentCard.back : "Cevabı görmek için butona bas."}
+                </p>
+              </div>
+
+              <p className="card-secondary-info">
+                Kategori: {currentCard.category} · Hata: {currentCard.progress.flashcard.mistakeCount} · Aralık:{" "}
+                {formatIntervalTR(currentCard.progress.flashcard.interval)} · Sonraki tekrar:{" "}
+                {formatDateTR(currentCard.progress.flashcard.dueDate)}
+              </p>
+            </article>
+
+            <div className="action-row">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setIsAnswerVisible((current) => !current)}
+              >
+                {isAnswerVisible ? "Cevabı Gizle" : "Cevabı Göster"}
+              </button>
+            </div>
+
+            <div className="grade-grid">
+              <button
+                type="button"
+                className="btn btn-success"
+                onClick={() => gradeCurrentCard("correct")}
+                disabled={!isAnswerVisible}
+              >
+                Doğru Bildim
+              </button>
+              <button
+                type="button"
+                className="btn btn-warning"
+                onClick={() => gradeCurrentCard("hard")}
+                disabled={!isAnswerVisible}
+              >
+                Zor Bildim
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => gradeCurrentCard("wrong")}
+                disabled={!isAnswerVisible}
+              >
+                Yanlış Bildim
+              </button>
+            </div>
+
+            {renderDebugProgressPanel(currentCard)}
+          </>
+        )}
+
+        {activeTab === "flashcard" && !currentCard && !isFlashcardSessionComplete && mixedStudy?.phase !== "complete" && (
+          <article className="mvp-card">
+            <p>
+              {studyScope.type !== "normal"
+                ? "Bu bölümde şu an çalışılacak kelime yok. Kelime Defteri'ne dönebilirsin."
+                : "Bu destede şu an çalışılacak kelime yok. Kelimeler ekranından başka bir deste seçebilirsin."}
+            </p>
+          </article>
+        )}
+
+        {activeTab === "writing" && isWritingSessionComplete && !mixedStudy && (
+          <article className="mvp-card">
+            <p>Yazma çalışması tamamlandı ✅</p>
+          </article>
+        )}
+
+        {activeTab === "writing" && currentCard && !isWritingSessionComplete && mixedStudy?.phase !== "complete" && (
+          <>
+            <article className="mvp-card">
+              <div className="card-meta">
+                <span>Yazma Pratiği</span>
+                <span>Kategori: {currentCard.category}</span>
+              </div>
+              <h2 className="card-label">Türkçe</h2>
+              <p className="card-main">{currentCard.front}</p>
+
+              <label className="card-label" htmlFor="writing-answer">
+                Fince cevabını yaz
+              </label>
+              <input
+                id="writing-answer"
+                ref={writingInputRef}
+                className="text-input"
+                value={writingInput}
+                onChange={(event) => setWritingInput(event.target.value)}
+                onKeyDown={handleWritingInputKeyDown}
+                placeholder="Cevabını yaz..."
+                readOnly={isWritingChecked}
+              />
+
+              <div className="special-char-row">
+                {["ä", "ö", "å", "Ä", "Ö", "Å"].map((char) => (
+                  <button
+                    key={char}
+                    type="button"
+                    className="special-char-button"
+                    onClick={() => insertFinnishCharacter(char)}
+                    disabled={isWritingChecked}
+                  >
+                    {char}
+                  </button>
+                ))}
+              </div>
+
+              <div className="action-row">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleCheckWriting}
+                  disabled={isWritingChecked}
+                >
+                  Kontrol Et
+                </button>
+              </div>
+
+              {writingFeedback && (
+                <div className="feedback-box">
+                  <p>{writingFeedback.text}</p>
+                  {writingFeedback.confusionHint && <p className="feedback-hint">{writingFeedback.confusionHint}</p>}
+                </div>
+              )}
+
+              {isWritingChecked && pendingWritingReview && (
+                <div className="action-row">
+                  <button type="button" className="btn btn-success" onClick={handleNextWritingCard}>
+                    Sonraki Kelime
+                  </button>
+                </div>
+              )}
+
+              <p className="card-secondary-info">
+                Kategori: {currentCard.category} · Hata: {currentCard.progress.writing.mistakeCount} · Aralık:{" "}
+                {formatIntervalTR(currentCard.progress.writing.interval)} · Sonraki tekrar:{" "}
+                {formatDateTR(currentCard.progress.writing.dueDate)}
+              </p>
+
+              {currentCard.weakModes?.writing && (
+                <p className="card-secondary-info">Yazmada pekiştirilecek</p>
+              )}
+            </article>
+
+            {renderDebugProgressPanel(currentCard)}
+          </>
+        )}
+
+        {activeTab === "writing" && !currentCard && !isWritingSessionComplete && mixedStudy?.phase !== "complete" && (
+          <article className="mvp-card">
+            <p>
+              {studyScope.type !== "normal"
+                ? "Bu bölümde şu an çalışılacak kelime yok. Kelime Defteri'ne dönebilirsin."
+                : "Bu destede şu an çalışılacak kelime yok. Kelimeler ekranından başka bir deste seçebilirsin."}
+            </p>
+          </article>
+        )}
+
+        {activeTab === "add" && (
+          <article className="mvp-card">
+            <div className="card-meta">
+              <span>Kelime Ekle</span>
+              <span>Yeni kart hem Flashcard hem Yazma Pratiği için kullanılacak</span>
+            </div>
+
+            <label className="card-label" htmlFor="new-front">
+              Türkçe anlam
+            </label>
+            <input
+              id="new-front"
+              className="text-input"
+              value={newFront}
+              onChange={(event) => setNewFront(event.target.value)}
+              placeholder="Örn: randevu"
+            />
+
+            <label className="card-label" htmlFor="new-back">
+              Fince cevap
+            </label>
+            <input
+              id="new-back"
+              className="text-input"
+              value={newBack}
+              onChange={(event) => setNewBack(event.target.value)}
+              placeholder="Örn: ajanvaraus"
+            />
+
+            <label className="card-label" htmlFor="new-category">
+              Kategori / deste adı
+            </label>
+            <input
+              id="new-category"
+              className="text-input"
+              value={newCategory}
+              onChange={(event) => setNewCategory(event.target.value)}
+              placeholder="Örn: Sağlık"
+            />
+
+            <div className="action-row">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleAddWord}
+                disabled={!newFront.trim() || !newBack.trim() || !newCategory.trim()}
+              >
+                Kelimeyi Kaydet
+              </button>
+            </div>
+          </article>
+        )}
+
+        <div className="footer-row">
+          <button type="button" className="btn btn-ghost" onClick={resetProgress}>
+            İlerlemeyi Sıfırla
+          </button>
+        </div>
+      </section>
+    </main>
+  );
+}

@@ -2048,6 +2048,226 @@ button.deck-card-clickable:focus-visible {
   margin-top: 4px;
 }
 
+.user-deck-validation {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.9rem;
+}
+
+.user-decks-panel {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.user-decks-header {
+  margin-bottom: 14px;
+}
+
+.user-decks-title {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+}
+
+.user-decks-lead {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.user-deck-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.user-deck-list-item {
+  margin: 0;
+}
+
+.user-deck-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.04);
+}
+
+.user-deck-card--editing {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  border-color: #c7d2fe;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+}
+
+.user-deck-card-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.user-deck-card-name {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.user-deck-card-meta {
+  font-size: 0.8rem;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+.user-deck-card-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.user-deck-card-actions--edit {
+  justify-content: flex-start;
+  margin-top: 2px;
+}
+
+.user-deck-card-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 11px;
+  font-size: 0.9rem;
+}
+
+.user-decks-panel .user-deck-validation {
+  margin: 0;
+}
+
+.user-deck-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.user-deck-action:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.user-deck-action:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
+}
+
+.user-deck-action--primary {
+  border-color: #818cf8;
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.user-deck-action--primary:hover {
+  background: #e0e7ff;
+  border-color: #6366f1;
+}
+
+.user-deck-action--danger {
+  border-color: #fecaca;
+  background: #fff5f5;
+  color: #b91c1c;
+}
+
+.user-deck-action--danger:hover {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.user-deck-inline-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.user-deck-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #c7d2fe;
+  background: #f8fafc;
+}
+
+.user-deck-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .user-deck-card {
+    align-items: flex-start;
+  }
+
+  .user-deck-card-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+.deck-detail-deck-manage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.deck-detail-deck-manage-btn {
+  min-height: 32px;
+  font-size: 0.8rem;
+  padding: 4px 12px;
+}
+
+.deck-detail-rename-form {
+  margin-top: 4px;
+}
+
 .word-detail-back {
   font-weight: 600;
 }

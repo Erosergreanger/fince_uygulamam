@@ -708,6 +708,29 @@ function isSeedCard(card: Pick<Card, "id">): boolean {
   return SEED_CARD_IDS.has(card.id);
 }
 
+function isUserDeckName(name: string, userDeckNames: string[]): boolean {
+  const trimmed = name.trim();
+  if (!trimmed || SEED_CATEGORY_SET.has(trimmed)) return false;
+  return userDeckNames.includes(trimmed);
+}
+
+function validateUserDeckName(
+  name: string,
+  userDecks: string[],
+  options?: { excludeName?: string },
+): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return "Deste adı boş bırakılamaz.";
+  if (SEED_CATEGORY_SET.has(trimmed)) {
+    return "Bu ad bir hazır desteye aittir; farklı bir ad seçin.";
+  }
+  const exclude = options?.excludeName?.trim();
+  if (userDecks.some((d) => d === trimmed && d !== exclude)) {
+    return "Bu isimde bir deste zaten var.";
+  }
+  return null;
+}
+
 function parseUserDeckNamesFromStorage(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
@@ -1521,6 +1544,9 @@ export default function Home() {
   const [wordDetailCategoryComboOpen, setWordDetailCategoryComboOpen] = useState(false);
   const [newUserDeckName, setNewUserDeckName] = useState("");
   const [userDeckNames, setUserDeckNames] = useState<string[]>([]);
+  const [editingUserDeck, setEditingUserDeck] = useState<string | null>(null);
+  const [editingUserDeckInput, setEditingUserDeckInput] = useState("");
+  const [userDeckValidation, setUserDeckValidation] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const writingInputRef = useRef<HTMLInputElement | null>(null);
   const wordDetailCategoryComboWrapRef = useRef<HTMLDivElement | null>(null);
@@ -1747,6 +1773,23 @@ export default function Home() {
       };
     });
   }, [cards, categories]);
+
+  const userDeckRows = useMemo(
+    () =>
+      userDeckNames.map((name) => ({
+        name,
+        wordCount: cards.filter((c) => c.category === name).length,
+      })),
+    [userDeckNames, cards],
+  );
+
+  const activeDeckIsUserDeck = useMemo(
+    () =>
+      typeof activeDeckView === "string" &&
+      activeDeckView !== "all" &&
+      isUserDeckName(activeDeckView, userDeckNames),
+    [activeDeckView, userDeckNames],
+  );
 
   const wordbookDueFlashcardCards = useMemo(() => {
     const now = Date.now();
@@ -2400,11 +2443,107 @@ export default function Home() {
     }
   }
 
+  function cancelEditUserDeck() {
+    setEditingUserDeck(null);
+    setEditingUserDeckInput("");
+    setUserDeckValidation(null);
+  }
+
+  function beginEditUserDeck(name: string) {
+    setEditingUserDeck(name);
+    setEditingUserDeckInput(name);
+    setUserDeckValidation(null);
+  }
+
+  function applyUserDeckRename(oldName: string, newName: string): boolean {
+    const trimmed = newName.trim();
+    const err = validateUserDeckName(trimmed, userDeckNames, { excludeName: oldName });
+    if (err) {
+      setUserDeckValidation(err);
+      return false;
+    }
+    if (trimmed === oldName) {
+      cancelEditUserDeck();
+      return true;
+    }
+
+    setUserDeckNames((prev) => prev.map((d) => (d === oldName ? trimmed : d)));
+    setCards((prev) =>
+      prev.map((card) => {
+        if (!isUserCard(card) || isSeedCard(card) || card.category !== oldName) return card;
+        return { ...card, category: trimmed };
+      }),
+    );
+
+    if (activeDeckView === oldName) setActiveDeckView(trimmed);
+    if (selectedCategory === oldName) setSelectedCategory(trimmed);
+    setStudyScope((scope) => {
+      if (scope.type === "normal") return scope;
+      if (scope.category === oldName) return { ...scope, category: trimmed };
+      return scope;
+    });
+    if (mixedStudy?.returnCategory === oldName) {
+      setMixedStudy({ ...mixedStudy, returnCategory: trimmed });
+    }
+    if (testSession?.category === oldName) {
+      setTestSession({ ...testSession, category: trimmed });
+    }
+
+    cancelEditUserDeck();
+    return true;
+  }
+
+  function saveEditUserDeck() {
+    if (!editingUserDeck) return;
+    applyUserDeckRename(editingUserDeck, editingUserDeckInput);
+  }
+
+  function deleteUserDeck(name: string) {
+    if (!isUserDeckName(name, userDeckNames)) return;
+    if (
+      !window.confirm(
+        "Bu deste silinsin mi? Kelimeler silinmeyecek, sadece Deste yok durumuna taşınacak.",
+      )
+    ) {
+      return;
+    }
+
+    setUserDeckNames((prev) => prev.filter((d) => d !== name));
+    setCards((prev) =>
+      prev.map((card) => {
+        if (!isUserCard(card) || isSeedCard(card) || card.category !== name) return card;
+        return { ...card, category: "" };
+      }),
+    );
+
+    if (editingUserDeck === name) cancelEditUserDeck();
+    setUserDeckValidation(null);
+
+    if (activeDeckView === name) {
+      closeDeckDetail();
+      setActiveTab("words");
+      return;
+    }
+    if (selectedCategory === name) setSelectedCategory("all");
+    setStudyScope((scope) => {
+      if (scope.type === "normal") return scope;
+      if (scope.category === name) return { type: scope.type };
+      return scope;
+    });
+    if (mixedStudy?.returnCategory === name) setMixedStudy(null);
+    if (testSession?.category === name) setTestSession(null);
+  }
+
   function handleAddDeck() {
     const name = newUserDeckName.trim();
-    if (!name) return;
+    const err = validateUserDeckName(name, userDeckNames);
+    if (err) {
+      setUserDeckValidation(err);
+      return;
+    }
     setUserDeckNames((prev) => (prev.includes(name) ? prev : [...prev, name]));
     setNewUserDeckName("");
+    setUserDeckValidation(null);
   }
 
   function closeWordDetailScreen() {
@@ -3630,16 +3769,65 @@ export default function Home() {
                 </div>
               </div>
               <div className="deck-detail-header-body">
-                <h2 className="deck-detail-title">
-                  {activeDeckView === "all" ? "Tüm Kelimeler" : activeDeckView}
-                </h2>
-                <p className="deck-detail-meta-line">
-                  {deckDetailListRestricted
-                    ? `${filteredDeckDetailCards.length} / ${deckDetailCards.length} kelime`
-                    : deckDetailStudiedCount > 0
-                      ? `${deckDetailCards.length} kelime · ${deckDetailStudiedCount} çalışıldı`
-                      : `${deckDetailCards.length} kelime`}
-                </p>
+                {activeDeckIsUserDeck && editingUserDeck === activeDeckView ? (
+                  <div className="user-deck-inline-form deck-detail-rename-form">
+                    <label className="user-deck-inline-label" htmlFor="deck-detail-rename-input">
+                      Deste adı
+                    </label>
+                    <input
+                      id="deck-detail-rename-input"
+                      className="text-input"
+                      value={editingUserDeckInput}
+                      onChange={(event) => setEditingUserDeckInput(event.target.value)}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    {userDeckValidation ? (
+                      <p className="user-deck-validation" role="alert">
+                        {userDeckValidation}
+                      </p>
+                    ) : null}
+                    <div className="user-deck-inline-actions">
+                      <button type="button" className="btn btn-primary" onClick={saveEditUserDeck}>
+                        Kaydet
+                      </button>
+                      <button type="button" className="btn btn-ghost" onClick={cancelEditUserDeck}>
+                        Vazgeç
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <h2 className="deck-detail-title">
+                      {activeDeckView === "all" ? "Tüm Kelimeler" : activeDeckView}
+                    </h2>
+                    <p className="deck-detail-meta-line">
+                      {deckDetailListRestricted
+                        ? `${filteredDeckDetailCards.length} / ${deckDetailCards.length} kelime`
+                        : deckDetailStudiedCount > 0
+                          ? `${deckDetailCards.length} kelime · ${deckDetailStudiedCount} çalışıldı`
+                          : `${deckDetailCards.length} kelime`}
+                    </p>
+                    {activeDeckIsUserDeck ? (
+                      <div className="deck-detail-deck-manage">
+                        <button
+                          type="button"
+                          className="btn btn-ghost deck-detail-deck-manage-btn"
+                          onClick={() => beginEditUserDeck(activeDeckView as string)}
+                        >
+                          Düzenle
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger deck-detail-deck-manage-btn"
+                          onClick={() => deleteUserDeck(activeDeckView as string)}
+                        >
+                          Sil
+                        </button>
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </div>
             </div>
             <div className="deck-detail-search-row">
@@ -4671,6 +4859,84 @@ export default function Home() {
                   Deste Oluştur
                 </button>
               </div>
+
+              {userDeckValidation && editingUserDeck === null ? (
+                <p className="user-deck-validation" role="alert">
+                  {userDeckValidation}
+                </p>
+              ) : null}
+
+              {userDeckRows.length > 0 ? (
+                <div className="user-decks-panel">
+                  <div className="user-decks-header">
+                    <h3 className="user-decks-title">Benim Destelerim</h3>
+                    <p className="user-decks-lead">
+                      Oluşturduğun kullanıcı destelerini buradan yönetebilirsin.
+                    </p>
+                  </div>
+                  <ul className="user-deck-list">
+                    {userDeckRows.map(({ name, wordCount }) => (
+                      <li key={name} className="user-deck-list-item">
+                        {editingUserDeck === name ? (
+                          <div className="user-deck-card user-deck-card--editing">
+                            <label className="user-deck-inline-label" htmlFor={`user-deck-edit-${name}`}>
+                              Deste adı
+                            </label>
+                            <input
+                              id={`user-deck-edit-${name}`}
+                              className="text-input user-deck-card-input"
+                              value={editingUserDeckInput}
+                              onChange={(event) => setEditingUserDeckInput(event.target.value)}
+                              autoComplete="off"
+                              spellCheck={false}
+                            />
+                            {userDeckValidation ? (
+                              <p className="user-deck-validation" role="alert">
+                                {userDeckValidation}
+                              </p>
+                            ) : null}
+                            <div className="user-deck-card-actions user-deck-card-actions--edit">
+                              <button
+                                type="button"
+                                className="user-deck-action user-deck-action--primary"
+                                onClick={saveEditUserDeck}
+                              >
+                                Kaydet
+                              </button>
+                              <button type="button" className="user-deck-action" onClick={cancelEditUserDeck}>
+                                Vazgeç
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="user-deck-card">
+                            <div className="user-deck-card-main">
+                              <span className="user-deck-card-name">{name}</span>
+                              <span className="user-deck-card-meta">{wordCount} kelime</span>
+                            </div>
+                            <div className="user-deck-card-actions">
+                              <button
+                                type="button"
+                                className="user-deck-action"
+                                onClick={() => beginEditUserDeck(name)}
+                              >
+                                Düzenle
+                              </button>
+                              <button
+                                type="button"
+                                className="user-deck-action user-deck-action--danger"
+                                onClick={() => deleteUserDeck(name)}
+                              >
+                                Sil
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </article>
 
             <article className="mvp-card mvp-add-card">

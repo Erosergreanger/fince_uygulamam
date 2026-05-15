@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type RefObject,
 } from "react";
 
 const WORD_DETAIL_CREATE_DRAFT_ID = "__word_create_draft__";
@@ -92,7 +91,10 @@ type Card = {
   id: string;
   front: string;
   back: string;
+  /** İlk deste adı (görüntüleme / geriye uyumluluk) */
   category: string;
+  /** Bağlı deste id'leri */
+  deckIds: string[];
   progress: {
     flashcard: ModeProgress;
     writing: ModeProgress;
@@ -107,7 +109,7 @@ type Card = {
   forms?: WordForms;
   examples?: WordExample[];
   sources?: WordSource[];
-  /** Birden fazla deste (ileride); yoksa kelime detayında `category` kullanılır */
+  /** Bağlı deste adları (görüntüleme) */
   decks?: string[];
   cefrLevel?: WordLevel;
   /** Kullanıcı kartı işareti; ayrıca id `custom-` ile de tespit edilir */
@@ -185,7 +187,9 @@ type WordDetailPageViewProps = {
   card: Card;
   backLabel: string;
   onClose: () => void;
-  onDeckChipClick: (deckLabel: string) => void;
+  onDeckChipClick: (deckId: string) => void;
+  allDecks: Deck[];
+  onToggleDeck: (deckId: string) => void;
   uiMode: WordDetailUiMode;
   onDraftChange?: (patch: Partial<Card>) => void;
   onBeginEdit?: () => void;
@@ -193,10 +197,6 @@ type WordDetailPageViewProps = {
   onSaveUserWord?: () => void;
   onDeleteUserWord?: () => void;
   validationMessage?: string | null;
-  filteredCategorySuggestions: string[];
-  categoryComboOpen: boolean;
-  onCategoryComboOpenChange: (open: boolean) => void;
-  categoryComboWrapRef: RefObject<HTMLDivElement | null>;
 };
 
 const WORD_TYPE_TR_TO_ENUM: Record<string, WordType> = {
@@ -223,10 +223,8 @@ function WordDetailPageView({
   onSaveUserWord,
   onDeleteUserWord,
   validationMessage,
-  filteredCategorySuggestions,
-  categoryComboOpen,
-  onCategoryComboOpenChange,
-  categoryComboWrapRef,
+  allDecks,
+  onToggleDeck,
 }: WordDetailPageViewProps) {
   const fc = card.progress.flashcard;
   const wr = card.progress.writing;
@@ -236,11 +234,10 @@ function WordDetailPageView({
   const showUserToolbar = userWord && !seedWord && uiMode === "view";
   const hasForms =
     !!card.forms && Object.values(card.forms).some((v) => v != null && String(v).trim() !== "");
-  const wordDetailDecks = card.decks?.length
-    ? card.decks
-    : card.category?.trim()
-      ? [card.category.trim()]
-      : [];
+  const deckById = useMemo(() => new Map(allDecks.map((d) => [d.id, d])), [allDecks]);
+  const wordDetailDeckItems = card.deckIds
+    .map((id) => deckById.get(id))
+    .filter((d): d is Deck => Boolean(d));
 
   const formKeys = Object.keys(WORD_FORM_LABELS) as (keyof WordForms)[];
 
@@ -312,15 +309,15 @@ function WordDetailPageView({
             <div className="word-detail-meta-block word-detail-meta-inline">
               <span className="word-detail-meta-label-inline">Desteler:</span>
               <div className="word-detail-deck-chips">
-                {wordDetailDecks.length > 0 ? (
-                  wordDetailDecks.map((deck) => (
+                {wordDetailDeckItems.length > 0 ? (
+                  wordDetailDeckItems.map((deck) => (
                     <button
-                      key={deck}
+                      key={deck.id}
                       type="button"
                       className="word-detail-deck-chip"
-                      onClick={() => onDeckChipClick(deck)}
+                      onClick={() => onDeckChipClick(deck.id)}
                     >
-                      {deck}
+                      {deck.name}
                     </button>
                   ))
                 ) : (
@@ -365,70 +362,26 @@ function WordDetailPageView({
             spellCheck={false}
           />
 
-          <label className="word-detail-field-label" htmlFor="word-detail-category">
-            Deste / kategori
-          </label>
+          <div className="word-detail-field-label">Desteler</div>
+          <p className="word-detail-deck-pick-hint">İsteğe bağlı; hiçbiri seçilmezse Deste yok olarak kaydedilir.</p>
           <div
-            className={`add-category-combobox${categoryComboOpen ? " add-category-combobox--open" : ""}`}
-            ref={categoryComboWrapRef}
+            className="word-detail-pill-row word-detail-deck-picker"
+            role="group"
+            aria-label="Deste seçimi"
           >
-            <div className="add-category-input-wrap">
-              <input
-                id="word-detail-category"
-                type="text"
-                className="text-input add-category-input"
-                value={card.category}
-                onChange={(e) => {
-                  onDraftChange?.({ category: e.target.value });
-                  onCategoryComboOpenChange(true);
-                }}
-                onFocus={() => onCategoryComboOpenChange(true)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") onCategoryComboOpenChange(false);
-                }}
-                placeholder="İsteğe bağlı"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <button
-                type="button"
-                className="add-category-toggle"
-                aria-expanded={categoryComboOpen}
-                aria-controls="word-detail-category-menu"
-                aria-label="Deste önerilerini aç veya kapat"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onCategoryComboOpenChange(!categoryComboOpen)}
-              >
-                {categoryComboOpen ? "▴" : "▾"}
-              </button>
-            </div>
-            {categoryComboOpen ? (
-              <div
-                id="word-detail-category-menu"
-                className="add-category-menu"
-                role="group"
-                aria-label="Deste önerileri"
-              >
-                {filteredCategorySuggestions.length > 0 ? (
-                  filteredCategorySuggestions.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      className="add-category-menu-item"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        onDraftChange?.({ category: c });
-                        onCategoryComboOpenChange(false);
-                      }}
-                    >
-                      {c}
-                    </button>
-                  ))
-                ) : (
-                  <p className="add-category-menu-empty">Yeni deste olarak kullanılacak</p>
-                )}
-              </div>
-            ) : null}
+            {allDecks.map((deck) => {
+              const selected = card.deckIds.includes(deck.id);
+              return (
+                <button
+                  key={deck.id}
+                  type="button"
+                  className={`word-detail-pill word-detail-deck-pick${selected ? " word-detail-pill--active word-detail-deck-pick--active" : ""}`}
+                  onClick={() => onToggleDeck(deck.id)}
+                >
+                  {deck.name}
+                </button>
+              );
+            })}
           </div>
 
           <div className="word-detail-field-label">Seviye</div>
@@ -645,9 +598,63 @@ function WordDetailPageView({
 
 const STORAGE_KEY = "flashcard-mvp-v2";
 const USER_DECKS_STORAGE_KEY = "flashcard-user-decks-v1";
+const WORDS_STORAGE_KEY_V2 = "flashcard-words-v2";
+const DECKS_STORAGE_KEY_V2 = "flashcard-decks-v2";
+const DECK_WORDS_STORAGE_KEY_V2 = "flashcard-deck-words-v2";
 const DAY = 24 * 60 * 60 * 1000;
 
-const seedCards: Omit<Card, "progress" | "weakModes">[] = [
+type Word = {
+  id: string;
+  front: string;
+  back: string;
+  progress: {
+    flashcard: ModeProgress;
+    writing: ModeProgress;
+  };
+  weakModes?: {
+    flashcard: boolean;
+    writing: boolean;
+  };
+  confusionSet?: { value: string; feedback: string }[];
+  wordType?: WordType;
+  wordTypeTr?: string;
+  forms?: WordForms;
+  examples?: WordExample[];
+  sources?: WordSource[];
+  cefrLevel?: WordLevel;
+  source?: "user";
+};
+
+type Deck = {
+  id: string;
+  name: string;
+  source: "seed" | "user";
+  createdAt?: number;
+  updatedAt?: number;
+};
+
+type DeckWord = {
+  deckId: string;
+  wordId: string;
+};
+
+type AppModelV2 = {
+  words: Word[];
+  decks: Deck[];
+  deckWords: DeckWord[];
+};
+
+const SEED_DECK_SPECS: { id: string; name: string }[] = [
+  { id: "seed-deck-home", name: "Ev" },
+  { id: "seed-deck-health", name: "Sağlık" },
+  { id: "seed-deck-daily", name: "Günlük Hayat" },
+  { id: "seed-deck-numbers", name: "Sayılar" },
+];
+
+const SEED_DECK_ID_BY_NAME = new Map(SEED_DECK_SPECS.map((d) => [d.name, d.id]));
+const SEED_DECK_NAME_BY_ID = new Map(SEED_DECK_SPECS.map((d) => [d.id, d.name]));
+
+const seedCards: Omit<Card, "progress" | "weakModes" | "deckIds">[] = [
   { id: "home-1", front: "oda", back: "huone", category: "Ev", wordType: "noun", wordTypeTr: "isim", cefrLevel: "A1" },
   { id: "home-2", front: "mutfak", back: "keittiö", category: "Ev", wordType: "noun", wordTypeTr: "isim" },
   { id: "home-3", front: "kapı", back: "ovi", category: "Ev", wordType: "noun", wordTypeTr: "isim" },
@@ -708,24 +715,23 @@ function isSeedCard(card: Pick<Card, "id">): boolean {
   return SEED_CARD_IDS.has(card.id);
 }
 
-function isUserDeckName(name: string, userDeckNames: string[]): boolean {
-  const trimmed = name.trim();
-  if (!trimmed || SEED_CATEGORY_SET.has(trimmed)) return false;
-  return userDeckNames.includes(trimmed);
+function isUserDeckId(deckId: string, decks: Deck[]): boolean {
+  const deck = decks.find((d) => d.id === deckId);
+  return !!deck && deck.source === "user";
 }
 
 function validateUserDeckName(
   name: string,
-  userDecks: string[],
-  options?: { excludeName?: string },
+  decks: Deck[],
+  options?: { excludeDeckId?: string },
 ): string | null {
   const trimmed = name.trim();
   if (!trimmed) return "Deste adı boş bırakılamaz.";
   if (SEED_CATEGORY_SET.has(trimmed)) {
     return "Bu ad bir hazır desteye aittir; farklı bir ad seçin.";
   }
-  const exclude = options?.excludeName?.trim();
-  if (userDecks.some((d) => d === trimmed && d !== exclude)) {
+  const excludeId = options?.excludeDeckId;
+  if (decks.some((d) => d.name === trimmed && d.id !== excludeId)) {
     return "Bu isimde bir deste zaten var.";
   }
   return null;
@@ -743,6 +749,347 @@ function parseUserDeckNamesFromStorage(raw: unknown): string[] {
     out.push(t);
   }
   return out;
+}
+
+function deckWordKey(deckId: string, wordId: string): string {
+  return `${deckId}::${wordId}`;
+}
+
+function parseWordsV2(raw: unknown): Word[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: Word[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const w = item as Partial<Word>;
+    if (typeof w.id !== "string" || typeof w.front !== "string" || typeof w.back !== "string") continue;
+    if (!w.progress?.flashcard || !w.progress?.writing) continue;
+    out.push(w as Word);
+  }
+  return out.length > 0 ? out : null;
+}
+
+function parseDecksV2(raw: unknown): Deck[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: Deck[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const d = item as Partial<Deck>;
+    if (typeof d.id !== "string" || typeof d.name !== "string") continue;
+    if (d.source !== "seed" && d.source !== "user") continue;
+    out.push({ id: d.id, name: d.name.trim(), source: d.source, createdAt: d.createdAt, updatedAt: d.updatedAt });
+  }
+  return out;
+}
+
+function parseDeckWordsV2(raw: unknown): DeckWord[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: DeckWord[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const dw = item as Partial<DeckWord>;
+    if (typeof dw.deckId !== "string" || typeof dw.wordId !== "string") continue;
+    const key = deckWordKey(dw.deckId, dw.wordId);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ deckId: dw.deckId, wordId: dw.wordId });
+  }
+  return out;
+}
+
+function userDeckIdFromName(name: string, usedIds: Set<string>): string {
+  const base =
+    name
+      .trim()
+      .toLocaleLowerCase("tr-TR")
+      .replace(/\s+/g, "-")
+      .replace(/[^a-z0-9\u00e7\u011f\u0131\u00f6\u015f\u00fc-]/gi, "") || "deck";
+  let id = `user-deck-${base}`;
+  let n = 2;
+  while (usedIds.has(id)) {
+    id = `user-deck-${base}-${n}`;
+    n += 1;
+  }
+  usedIds.add(id);
+  return id;
+}
+
+function cardToWord(card: Card): Word {
+  const { category, decks, deckIds, ...word } = card;
+  void category;
+  void decks;
+  void deckIds;
+  return word;
+}
+
+function buildCardsFromModel(model: AppModelV2): Card[] {
+  const deckById = new Map(model.decks.map((d) => [d.id, d]));
+  const deckIdsByWord = new Map<string, string[]>();
+  for (const dw of model.deckWords) {
+    if (!deckById.has(dw.deckId)) continue;
+    const list = deckIdsByWord.get(dw.wordId) ?? [];
+    if (!list.includes(dw.deckId)) list.push(dw.deckId);
+    deckIdsByWord.set(dw.wordId, list);
+  }
+
+  return model.words.map((word) => {
+    const deckIds = deckIdsByWord.get(word.id) ?? [];
+    const names = deckIds
+      .map((id) => deckById.get(id)?.name)
+      .filter((n): n is string => Boolean(n && n.trim()));
+    return {
+      ...word,
+      deckIds,
+      category: names[0] ?? "",
+      decks: names.length > 0 ? names : undefined,
+    };
+  });
+}
+
+function getOrCreateDeckByName(
+  name: string,
+  decks: Deck[],
+  deckByName: Map<string, Deck>,
+  usedIds: Set<string>,
+  source: "seed" | "user",
+  now: number,
+): Deck {
+  const trimmed = name.trim();
+  const seedId = SEED_DECK_ID_BY_NAME.get(trimmed);
+  if (seedId) {
+    const existing = decks.find((d) => d.id === seedId);
+    if (existing) return existing;
+    const deck: Deck = { id: seedId, name: trimmed, source: "seed" };
+    decks.push(deck);
+    deckByName.set(trimmed, deck);
+    return deck;
+  }
+  const found = deckByName.get(trimmed);
+  if (found) return found;
+  const deck: Deck = {
+    id: userDeckIdFromName(trimmed, usedIds),
+    name: trimmed,
+    source,
+    createdAt: now,
+    updatedAt: now,
+  };
+  decks.push(deck);
+  deckByName.set(trimmed, deck);
+  return deck;
+}
+
+function linkWordToDeck(deckId: string, wordId: string, deckWords: DeckWord[], seen: Set<string>) {
+  const key = deckWordKey(deckId, wordId);
+  if (seen.has(key)) return;
+  seen.add(key);
+  deckWords.push({ deckId, wordId });
+}
+
+function migrateV1ToV2(cards: Card[], userDeckNames: string[]): AppModelV2 {
+  const now = Date.now();
+  const decks: Deck[] = SEED_DECK_SPECS.map((s) => ({ id: s.id, name: s.name, source: "seed" as const }));
+  const deckByName = new Map(decks.map((d) => [d.name, d]));
+  const usedDeckIds = new Set(decks.map((d) => d.id));
+
+  for (const name of userDeckNames) {
+    if (!name.trim() || SEED_CATEGORY_SET.has(name)) continue;
+    getOrCreateDeckByName(name, decks, deckByName, usedDeckIds, "user", now);
+  }
+
+  const words: Word[] = [];
+  const deckWords: DeckWord[] = [];
+  const dwSeen = new Set<string>();
+  const wordById = new Map<string, Word>();
+
+  for (const card of cards) {
+    const word = cardToWord(card);
+    if (!wordById.has(word.id)) {
+      wordById.set(word.id, word);
+      words.push(word);
+    }
+
+    const targetDeckIds = new Set<string>();
+    if (card.deckIds?.length) {
+      for (const id of card.deckIds) {
+        const d = decks.find((x) => x.id === id);
+        if (d) targetDeckIds.add(d.id);
+      }
+    }
+    if (card.decks?.length) {
+      for (const dn of card.decks) {
+        const d = getOrCreateDeckByName(dn, decks, deckByName, usedDeckIds, SEED_CATEGORY_SET.has(dn) ? "seed" : "user", now);
+        targetDeckIds.add(d.id);
+      }
+    }
+    const cat = card.category?.trim();
+    if (cat) {
+      const d = getOrCreateDeckByName(cat, decks, deckByName, usedDeckIds, SEED_CATEGORY_SET.has(cat) ? "seed" : "user", now);
+      targetDeckIds.add(d.id);
+    }
+
+    for (const deckId of targetDeckIds) {
+      linkWordToDeck(deckId, word.id, deckWords, dwSeen);
+    }
+  }
+
+  return { words, decks, deckWords };
+}
+
+function createInitialModelV2(): AppModelV2 {
+  const cards = createInitialCards();
+  return migrateV1ToV2(cards, []);
+}
+
+function mergeWordsWithSeed(storedWords: Word[]): Word[] {
+  const storedMap = new Map(storedWords.map((w) => [w.id, w]));
+  const now = Date.now();
+  const mergedSeed: Word[] = seedCards.map((seed) => {
+    const existing = storedMap.get(seed.id);
+    if (!existing) {
+      return {
+        id: seed.id,
+        front: seed.front,
+        back: seed.back,
+        wordType: seed.wordType,
+        wordTypeTr: seed.wordTypeTr,
+        cefrLevel: seed.cefrLevel,
+        forms: seed.forms,
+        examples: seed.examples,
+        sources: seed.sources,
+        confusionSet: seed.confusionSet,
+        progress: {
+          flashcard: createInitialProgress(now),
+          writing: createInitialProgress(now),
+        },
+        weakModes: { flashcard: false, writing: false },
+      };
+    }
+    return {
+      ...existing,
+      front: seed.front,
+      back: seed.back,
+      wordType: seed.wordType,
+      wordTypeTr: seed.wordTypeTr,
+      cefrLevel: seed.cefrLevel ?? existing.cefrLevel,
+      forms: seed.forms ?? existing.forms,
+      examples: seed.examples ?? existing.examples,
+      sources: seed.sources ?? existing.sources,
+      confusionSet: seed.confusionSet ?? existing.confusionSet,
+      weakModes: {
+        flashcard: existing.weakModes?.flashcard ?? false,
+        writing: existing.weakModes?.writing ?? false,
+      },
+    };
+  });
+
+  const seedIds = new Set(seedCards.map((s) => s.id));
+  const customWords = storedWords.filter(
+    (w) => !seedIds.has(w.id) && (w.id.startsWith("custom-") || w.source === "user"),
+  );
+  return [...mergedSeed, ...customWords];
+}
+
+function loadPersistedModelV2(): AppModelV2 {
+  try {
+    const wRaw = localStorage.getItem(WORDS_STORAGE_KEY_V2);
+    const dRaw = localStorage.getItem(DECKS_STORAGE_KEY_V2);
+    const dwRaw = localStorage.getItem(DECK_WORDS_STORAGE_KEY_V2);
+    if (wRaw && dRaw && dwRaw) {
+      const words = parseWordsV2(JSON.parse(wRaw) as unknown);
+      const decks = parseDecksV2(JSON.parse(dRaw) as unknown);
+      const deckWords = parseDeckWordsV2(JSON.parse(dwRaw) as unknown);
+      if (words && decks && deckWords) {
+        const mergedWords = mergeWordsWithSeed(words);
+        return { words: mergedWords, decks, deckWords };
+      }
+    }
+  } catch {
+    /* fall through */
+  }
+
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    const uds = localStorage.getItem(USER_DECKS_STORAGE_KEY);
+    const userDeckNames = uds ? parseUserDeckNamesFromStorage(JSON.parse(uds) as unknown) : [];
+    if (saved) {
+      const parsed = JSON.parse(saved) as unknown;
+      const validCards = Array.isArray(parsed)
+        ? parsed.map(migrateLegacyCard).filter((card): card is Card => card !== null)
+        : [];
+      if (validCards.length > 0) {
+        const merged = mergeCardsWithSeed(validCards);
+        const model = migrateV1ToV2(merged, userDeckNames);
+        model.words = mergeWordsWithSeed(model.words);
+        persistModelV2(model);
+        return model;
+      }
+    }
+  } catch {
+    /* fall through */
+  }
+
+  const initial = createInitialModelV2();
+  persistModelV2(initial);
+  return initial;
+}
+
+function persistModelV2(model: AppModelV2) {
+  try {
+    localStorage.setItem(WORDS_STORAGE_KEY_V2, JSON.stringify(model.words));
+    localStorage.setItem(DECKS_STORAGE_KEY_V2, JSON.stringify(model.decks));
+    localStorage.setItem(DECK_WORDS_STORAGE_KEY_V2, JSON.stringify(model.deckWords));
+  } catch {
+    /* ignore */
+  }
+}
+
+function cardInDeck(card: Card, deckId: string): boolean {
+  if (deckId === "all") return true;
+  return card.deckIds.includes(deckId);
+}
+
+function setWordDeckLinks(wordId: string, deckIds: string[], deckWords: DeckWord[]): DeckWord[] {
+  const next = deckWords.filter((dw) => dw.wordId !== wordId);
+  const seen = new Set<string>();
+  for (const deckId of deckIds) {
+    linkWordToDeck(deckId, wordId, next, seen);
+  }
+  return next;
+}
+
+function replaceWordInModel(model: AppModelV2, updatedCard: Card): AppModelV2 {
+  const word = cardToWord(updatedCard);
+  return {
+    ...model,
+    words: model.words.map((w) => (w.id === word.id ? { ...w, ...word } : w)),
+  };
+}
+
+function getDeckDisplayName(deckId: string, decks: Deck[]): string {
+  if (deckId === "all") return "Tüm Kelimeler";
+  return decks.find((d) => d.id === deckId)?.name ?? SEED_DECK_NAME_BY_ID.get(deckId) ?? deckId;
+}
+
+
+function primaryDeckId(card: Card): string {
+  return card.deckIds[0] ?? "";
+}
+
+function wordbookGroupMatches(a: Card, b: Card): boolean {
+  return primaryDeckId(a) === primaryDeckId(b);
+}
+
+function formatCardDeckLabel(card: Card, decks: Deck[]): string {
+  if (card.decks && card.decks.length > 0) return card.decks.join(", ");
+  if (card.deckIds.length > 0) {
+    return card.deckIds.map((id) => getDeckDisplayName(id, decks)).join(", ");
+  }
+  return "Deste yok";
+}
+
+function primaryDeckLabel(card: Card, decks: Deck[]): string {
+  const id = primaryDeckId(card);
+  return id ? getDeckDisplayName(id, decks) : "Deste yok";
 }
 
 function isValidCard(value: unknown): value is Card {
@@ -816,17 +1163,21 @@ function createInitialProgress(now = Date.now()): ModeProgress {
 
 function createInitialCards(): Card[] {
   const now = Date.now();
-  return seedCards.map((card) => ({
-    ...card,
-    progress: {
-      flashcard: createInitialProgress(now),
-      writing: createInitialProgress(now),
-    },
-    weakModes: {
-      flashcard: false,
-      writing: false,
-    },
-  }));
+  return seedCards.map((card) => {
+    const deckId = SEED_DECK_ID_BY_NAME.get(card.category);
+    return {
+      ...card,
+      deckIds: deckId ? [deckId] : [],
+      progress: {
+        flashcard: createInitialProgress(now),
+        writing: createInitialProgress(now),
+      },
+      weakModes: {
+        flashcard: false,
+        writing: false,
+      },
+    };
+  });
 }
 
 function migrateLegacyCard(value: unknown): Card | null {
@@ -852,11 +1203,14 @@ function migrateLegacyCard(value: unknown): Card | null {
   const legacyLastReviewedAt =
     typeof raw.lastReviewedAt === "number" || raw.lastReviewedAt === null ? (raw.lastReviewedAt as number | null) : null;
 
+  const cat = raw.category as string;
+  const seedDeckId = SEED_DECK_ID_BY_NAME.get(cat);
   return {
     id: raw.id,
     front: raw.front,
     back: raw.back,
-    category: raw.category,
+    category: cat,
+    deckIds: seedDeckId ? [seedDeckId] : [],
     confusionSet: Array.isArray(raw.confusionSet)
       ? (raw.confusionSet as { value: string; feedback: string }[])
       : undefined,
@@ -883,9 +1237,11 @@ function mergeCardsWithSeed(storedCards: Card[]): Card[] {
 
   const mergedSeed = seedCards.map((seed) => {
     const existing = storedMap.get(seed.id);
+    const seedDeckId = SEED_DECK_ID_BY_NAME.get(seed.category);
     if (!existing) {
       return {
         ...seed,
+        deckIds: seedDeckId ? [seedDeckId] : [],
         progress: {
           flashcard: createInitialProgress(now),
           writing: createInitialProgress(now),
@@ -902,6 +1258,7 @@ function mergeCardsWithSeed(storedCards: Card[]): Card[] {
       front: seed.front,
       back: seed.back,
       category: seed.category,
+      deckIds: existing.deckIds?.length ? existing.deckIds : seedDeckId ? [seedDeckId] : [],
       decks: existing.decks,
       wordType: seed.wordType,
       wordTypeTr: seed.wordTypeTr,
@@ -1126,33 +1483,36 @@ function deckDetailFilterOptionClassNames(isSelected: boolean): string {
     : "deck-detail-filter-option";
 }
 
-function filterWordbookCardsBySearch(cards: Card[], rawQuery: string): Card[] {
+function filterWordbookCardsBySearch(cards: Card[], rawQuery: string, decks: Deck[]): Card[] {
   const q = normalizeSearchValue(rawQuery);
   if (!q) return cards;
   return cards.filter(
     (card) =>
       normalizeSearchValue(card.back).includes(q) ||
       normalizeSearchValue(card.front).includes(q) ||
-      normalizeSearchValue(card.category).includes(q),
+      normalizeSearchValue(card.category).includes(q) ||
+      normalizeSearchValue((card.decks ?? []).join(" ")).includes(q) ||
+      card.deckIds.some((id) => normalizeSearchValue(getDeckDisplayName(id, decks)).includes(q)),
   );
 }
 
 function sortWordbookCards(list: Card[]): Card[] {
   return [...list].sort((a, b) => {
-    const byCat = a.category.localeCompare(b.category, "tr");
+    const byCat = primaryDeckId(a).localeCompare(primaryDeckId(b));
     return byCat !== 0 ? byCat : a.back.localeCompare(b.back, "fi");
   });
 }
 
 type WordbookWordRowProps = {
   card: Card;
+  deckLabel?: string;
   onOpen: () => void;
   onOpenEdit?: () => void;
   modeChipLabel?: string;
 };
 
-function WordbookWordRow({ card, onOpen, onOpenEdit, modeChipLabel }: WordbookWordRowProps) {
-  const deckLabel = card.category.trim() || "Deste yok";
+function WordbookWordRow({ card, deckLabel: deckLabelProp, onOpen, onOpenEdit, modeChipLabel }: WordbookWordRowProps) {
+  const deckLabel = deckLabelProp ?? (card.decks?.length ? card.decks.join(", ") : card.category.trim() || "Deste yok");
   return (
     <div
       className="wordbook-row word-row-clickable"
@@ -1365,13 +1725,13 @@ function isFreeReviewScope(scope: StudyScope): boolean {
   return scope.type === "wordbook-today" || scope.type === "wordbook-all";
 }
 
-function getStudyScopeCards(cards: Card[], scope: StudyScope, mode: ReviewMode, selectedCategory: string): Card[] {
+function getStudyScopeCards(cards: Card[], scope: StudyScope, mode: ReviewMode, selectedDeckId: string): Card[] {
   const now = Date.now();
-  const inCategory = (card: Card) => selectedCategory === "all" || card.category === selectedCategory;
+  const inCategory = (card: Card) => cardInDeck(card, selectedDeckId);
 
   const inWordbookPool = (card: Card) => {
     if (scope.type === "normal") return true;
-    if (scope.category && card.category !== scope.category) return false;
+    if (scope.category && !card.deckIds.includes(scope.category)) return false;
     switch (scope.type) {
       case "wordbook-due":
         if (!hasBeenStudied(card)) return false;
@@ -1389,8 +1749,8 @@ function getStudyScopeCards(cards: Card[], scope: StudyScope, mode: ReviewMode, 
   return cards.filter((card) => inCategory(card) && inWordbookPool(card));
 }
 
-function buildOrderedWritingPool(cards: Card[], studyScope: StudyScope, selectedCategory: string): string[] {
-  return getStudyScopeCards(cards, studyScope, "writing", selectedCategory).map((card) => card.id);
+function buildOrderedWritingPool(cards: Card[], studyScope: StudyScope, selectedDeckId: string): string[] {
+  return getStudyScopeCards(cards, studyScope, "writing", selectedDeckId).map((card) => card.id);
 }
 
 function getCardIndexById(cards: Card[], id: string): number {
@@ -1422,16 +1782,16 @@ function pickNextCardIndex(
   cards: Card[],
   sessionQueue: string[],
   queueCooldown: number,
-  selectedCategory: string,
+  selectedDeckId: string,
   mode: ReviewMode,
   studyScope: StudyScope,
 ): number {
   const now = Date.now();
-  const inCategory = (card: Card) => selectedCategory === "all" || card.category === selectedCategory;
+  const inCategory = (card: Card) => cardInDeck(card, selectedDeckId);
 
   const inWordbookPool = (card: Card) => {
     if (studyScope.type === "normal") return true;
-    if (studyScope.category && card.category !== studyScope.category) return false;
+    if (studyScope.category && !card.deckIds.includes(studyScope.category)) return false;
     switch (studyScope.type) {
       case "wordbook-due":
         if (!hasBeenStudied(card)) return false;
@@ -1504,7 +1864,8 @@ export default function Home() {
   const [wordbookStudyMenuId, setWordbookStudyMenuId] = useState<string | null>(null);
   const [studyScope, setStudyScope] = useState<StudyScope>({ type: "normal" });
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
-  const [cards, setCards] = useState<Card[]>([]);
+  const [appModel, setAppModel] = useState<AppModelV2>({ words: [], decks: [], deckWords: [] });
+  const cards = useMemo(() => buildCardsFromModel(appModel), [appModel]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [sessionQueues, setSessionQueues] = useState<Record<ReviewMode, string[]>>({
     flashcard: [],
@@ -1541,36 +1902,20 @@ export default function Home() {
   const [wordDetailUiMode, setWordDetailUiMode] = useState<WordDetailUiMode>("view");
   const [wordDetailValidation, setWordDetailValidation] = useState<string | null>(null);
   const [wordDetailEditBaseline, setWordDetailEditBaseline] = useState<Card | null>(null);
-  const [wordDetailCategoryComboOpen, setWordDetailCategoryComboOpen] = useState(false);
   const [newUserDeckName, setNewUserDeckName] = useState("");
-  const [userDeckNames, setUserDeckNames] = useState<string[]>([]);
   const [editingUserDeck, setEditingUserDeck] = useState<string | null>(null);
   const [editingUserDeckInput, setEditingUserDeckInput] = useState("");
   const [userDeckValidation, setUserDeckValidation] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const writingInputRef = useRef<HTMLInputElement | null>(null);
-  const wordDetailCategoryComboWrapRef = useRef<HTMLDivElement | null>(null);
   const activeMode: ReviewMode = activeTab === "writing" ? "writing" : "flashcard";
 
-  const categories = useMemo(() => {
-    const merged = new Set<string>([
-      ...cards.map((c) => c.category.trim()).filter((c) => c !== ""),
-      ...userDeckNames,
-    ]);
-    return Array.from(merged).sort((a, b) => a.localeCompare(b, "tr"));
-  }, [cards, userDeckNames]);
+  const sortedDecks = useMemo(
+    () => [...appModel.decks].sort((a, b) => a.name.localeCompare(b.name, "tr")),
+    [appModel.decks],
+  );
 
-  const categorySuggestions = useMemo(() => {
-    const merged = new Set<string>([...SEED_CATEGORY_SET, ...userDeckNames]);
-    return Array.from(merged).sort((a, b) => a.localeCompare(b, "tr"));
-  }, [userDeckNames]);
-
-  const categoryComboFilterSource = selectedWordCard?.category ?? "";
-  const filteredAddCategorySuggestions = useMemo(() => {
-    const q = categoryComboFilterSource.trim().toLocaleLowerCase("tr-TR");
-    if (!q) return categorySuggestions;
-    return categorySuggestions.filter((c) => c.toLocaleLowerCase("tr-TR").includes(q));
-  }, [categorySuggestions, categoryComboFilterSource]);
+  const userDecks = useMemo(() => sortedDecks.filter((d) => d.source === "user"), [sortedDecks]);
 
   const detailWordCard = useMemo(() => {
     if (!selectedWordCard) return null;
@@ -1596,10 +1941,10 @@ export default function Home() {
     }
     if (activeTab === "words") {
       if (activeDeckView === "all") return "← Tüm Kelimeler'e dön";
-      if (activeDeckView) return `← ${activeDeckView} destesine dön`;
+      if (activeDeckView) return `← ${getDeckDisplayName(activeDeckView, appModel.decks)} destesine dön`;
     }
     return "← Geri dön";
-  }, [activeTab, activeDeckView, wordbookView, wordDetailUiMode]);
+  }, [activeTab, activeDeckView, wordbookView, wordDetailUiMode, appModel.decks]);
 
   useEffect(() => {
     setWordbookStudyMenuId(null);
@@ -1607,80 +1952,34 @@ export default function Home() {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (!saved) {
-        const initial = createInitialCards();
-        setCards(initial);
-        setCurrentIndex(pickNextCardIndex(initial, [], 0, "all", "flashcard", { type: "normal" }));
-      } else {
-        const parsed = JSON.parse(saved) as unknown;
-        const validCards = Array.isArray(parsed)
-          ? parsed.map(migrateLegacyCard).filter((card): card is Card => card !== null)
-          : [];
-
-        if (validCards.length === 0) {
-          const initial = createInitialCards();
-          setCards(initial);
-          setCurrentIndex(pickNextCardIndex(initial, [], 0, "all", "flashcard", { type: "normal" }));
-        } else {
-          const merged = mergeCardsWithSeed(validCards);
-          setCards(merged);
-          setCurrentIndex(pickNextCardIndex(merged, [], 0, "all", "flashcard", { type: "normal" }));
-        }
-      }
+      const model = loadPersistedModelV2();
+      setAppModel(model);
+      const initialCards = buildCardsFromModel(model);
+      setCurrentIndex(
+        pickNextCardIndex(initialCards, [], 0, "all", "flashcard", { type: "normal" }),
+      );
     } catch {
-      const initial = createInitialCards();
-      setCards(initial);
-      setCurrentIndex(pickNextCardIndex(initial, [], 0, "all", "flashcard", { type: "normal" }));
+      const model = createInitialModelV2();
+      setAppModel(model);
+      const initialCards = buildCardsFromModel(model);
+      setCurrentIndex(
+        pickNextCardIndex(initialCards, [], 0, "all", "flashcard", { type: "normal" }),
+      );
     } finally {
-      try {
-        const uds = localStorage.getItem(USER_DECKS_STORAGE_KEY);
-        if (uds) {
-          const udParsed = JSON.parse(uds) as unknown;
-          setUserDeckNames(parseUserDeckNamesFromStorage(udParsed));
-        }
-      } catch {
-        /* ignore */
-      }
       setHydrated(true);
     }
   }, []);
 
   useEffect(() => {
-    if (!hydrated || cards.length === 0) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
-  }, [cards, hydrated]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem(USER_DECKS_STORAGE_KEY, JSON.stringify(userDeckNames));
-    } catch {
-      /* ignore */
-    }
-  }, [hydrated, userDeckNames]);
+    if (!hydrated || appModel.words.length === 0) return;
+    persistModelV2(appModel);
+  }, [appModel, hydrated]);
 
   useEffect(() => {
     if (activeTab !== "add" && wordDetailUiMode === "create" && selectedWordCard?.id === WORD_DETAIL_CREATE_DRAFT_ID) {
       closeWordDetailScreen();
     }
   }, [activeTab, wordDetailUiMode, selectedWordCard?.id]);
-
-  useEffect(() => {
-    if (wordDetailUiMode === "view") setWordDetailCategoryComboOpen(false);
-  }, [wordDetailUiMode]);
-
-  useEffect(() => {
-    if (!wordDetailCategoryComboOpen) return;
-    function handlePointerDown(event: PointerEvent) {
-      const el = wordDetailCategoryComboWrapRef.current;
-      if (el && !el.contains(event.target as Node)) {
-        setWordDetailCategoryComboOpen(false);
-      }
-    }
-    document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [wordDetailCategoryComboOpen]);
 
   const mixedStudyActive =
     mixedStudy != null && (mixedStudy.phase === "flashcard" || mixedStudy.phase === "writing");
@@ -1717,17 +2016,17 @@ export default function Home() {
         (studyScope.type === "wordbook-due" &&
           hasBeenStudied(currentCardRaw) &&
           currentCardRaw.progress[scopeReviewMode].dueDate <= Date.now() &&
-          (!studyScope.category || currentCardRaw.category === studyScope.category)) ||
+          (!studyScope.category || currentCardRaw.deckIds.includes(studyScope.category))) ||
         (studyScope.type === "wordbook-today" &&
           hasBeenStudiedToday(currentCardRaw) &&
-          (!studyScope.category || currentCardRaw.category === studyScope.category)) ||
+          (!studyScope.category || currentCardRaw.deckIds.includes(studyScope.category))) ||
         (studyScope.type === "wordbook-all" &&
           hasBeenStudied(currentCardRaw) &&
-          (!studyScope.category || currentCardRaw.category === studyScope.category)));
+          (!studyScope.category || currentCardRaw.deckIds.includes(studyScope.category))));
   const currentCardFromIndex =
     currentCardRaw &&
     currentCardInScope &&
-    (selectedCategory === "all" || currentCardRaw.category === selectedCategory)
+    (selectedCategory === "all" || currentCardRaw.deckIds.includes(selectedCategory))
       ? currentCardRaw
       : undefined;
   const currentCard =
@@ -1763,32 +2062,31 @@ export default function Home() {
 
   const deckStatsByCategory = useMemo(() => {
     const now = Date.now();
-    return categories.map((category) => {
-      const inCat = cards.filter((c) => c.category === category);
+    return sortedDecks.map((deck) => {
+      const inCat = cards.filter((c) => c.deckIds.includes(deck.id));
       return {
-        category,
+        category: deck.id,
+        name: deck.name,
         total: inCat.length,
         flashDue: inCat.filter((c) => c.progress.flashcard.dueDate <= now).length,
         writeDue: inCat.filter((c) => c.progress.writing.dueDate <= now).length,
       };
     });
-  }, [cards, categories]);
+  }, [cards, sortedDecks]);
 
   const userDeckRows = useMemo(
     () =>
-      userDeckNames.map((name) => ({
-        name,
-        wordCount: cards.filter((c) => c.category === name).length,
+      userDecks.map((deck) => ({
+        id: deck.id,
+        name: deck.name,
+        wordCount: appModel.deckWords.filter((dw) => dw.deckId === deck.id).length,
       })),
-    [userDeckNames, cards],
+    [userDecks, appModel.deckWords],
   );
 
   const activeDeckIsUserDeck = useMemo(
-    () =>
-      typeof activeDeckView === "string" &&
-      activeDeckView !== "all" &&
-      isUserDeckName(activeDeckView, userDeckNames),
-    [activeDeckView, userDeckNames],
+    () => typeof activeDeckView === "string" && activeDeckView !== "all" && isUserDeckId(activeDeckView, appModel.decks),
+    [activeDeckView, appModel.decks],
   );
 
   const wordbookDueFlashcardCards = useMemo(() => {
@@ -2100,7 +2398,7 @@ export default function Home() {
     }
 
     const updatedCards = cards.map((card) => (card.id === updatedCard.id ? updatedCard : card));
-    setCards(updatedCards);
+    setAppModel((prev) => replaceWordInModel(prev, updatedCard));
     setSessionQueues((prev) => ({ ...prev, [mode]: nextQueue }));
     setQueueCooldowns((prev) => ({ ...prev, [mode]: nextCooldown }));
     setCurrentIndex(pickNextCardIndex(updatedCards, nextQueue, nextCooldown, selectedCategory, mode, studyScope));
@@ -2116,7 +2414,7 @@ export default function Home() {
     const mapped: AnswerResult | Grade = grade === "wrong" ? "wrong" : grade;
     const { updatedCard } = applyReview(card, mapped, "flashcard", { freeReview: false });
     const updatedCards = cards.map((c) => (c.id === updatedCard.id ? updatedCard : c));
-    setCards(updatedCards);
+    setAppModel((prev) => replaceWordInModel(prev, updatedCard));
 
     const nextFlashIdx = mixedStudy.flashcardIndex + 1;
     if (nextFlashIdx >= batchIds.length) {
@@ -2195,7 +2493,7 @@ export default function Home() {
 
     if (flashcardSessionCardIds.length > 0) {
       const updatedCards = cards.map((card) => (card.id === updatedCard.id ? updatedCard : card));
-      setCards(updatedCards);
+      setAppModel((prev) => replaceWordInModel(prev, updatedCard));
 
       let nextCompleted = flashcardSessionCompletedIds;
       let nextRetry = flashcardRetryQueue;
@@ -2239,19 +2537,28 @@ export default function Home() {
 
   function resetProgress() {
     const now = Date.now();
-    const resetCards = cards.map((card) => ({
-      ...card,
-      progress: {
-        flashcard: createInitialProgress(now),
-        writing: createInitialProgress(now),
-      },
-      weakModes: {
-        flashcard: false,
-        writing: false,
-      },
+    setAppModel((prev) => ({
+      ...prev,
+      words: prev.words.map((w) => ({
+        ...w,
+        progress: {
+          flashcard: createInitialProgress(now),
+          writing: createInitialProgress(now),
+        },
+        weakModes: { flashcard: false, writing: false },
+      })),
     }));
-
-    setCards(resetCards);
+    const resetCards = buildCardsFromModel({
+      ...appModel,
+      words: appModel.words.map((w) => ({
+        ...w,
+        progress: {
+          flashcard: createInitialProgress(now),
+          writing: createInitialProgress(now),
+        },
+        weakModes: { flashcard: false, writing: false },
+      })),
+    });
     setSessionQueues({ flashcard: [], writing: [] });
     setQueueCooldowns({ flashcard: 0, writing: 0 });
     clearWritingSessionState();
@@ -2266,7 +2573,6 @@ export default function Home() {
     setIsWritingChecked(false);
     setTestSession(null);
     setMixedStudy(null);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(resetCards));
   }
 
   function evaluateWritingAnswer(card: Card, userValue: string): { result: AnswerResult; text: string; confusionHint?: string } {
@@ -2331,7 +2637,7 @@ export default function Home() {
   }
 
   function commitReviewedCard(updatedCard: Card) {
-    setCards((prevCards) => prevCards.map((card) => (card.id === updatedCard.id ? updatedCard : card)));
+    setAppModel((prev) => replaceWordInModel(prev, updatedCard));
   }
 
   function handleCheckWriting() {
@@ -2449,45 +2755,34 @@ export default function Home() {
     setUserDeckValidation(null);
   }
 
-  function beginEditUserDeck(name: string) {
-    setEditingUserDeck(name);
-    setEditingUserDeckInput(name);
+  function beginEditUserDeck(deckId: string) {
+    const deck = appModel.decks.find((d) => d.id === deckId);
+    if (!deck) return;
+    setEditingUserDeck(deckId);
+    setEditingUserDeckInput(deck.name);
     setUserDeckValidation(null);
   }
 
-  function applyUserDeckRename(oldName: string, newName: string): boolean {
+  function applyUserDeckRename(deckId: string, newName: string): boolean {
     const trimmed = newName.trim();
-    const err = validateUserDeckName(trimmed, userDeckNames, { excludeName: oldName });
+    const err = validateUserDeckName(trimmed, appModel.decks, { excludeDeckId: deckId });
     if (err) {
       setUserDeckValidation(err);
       return false;
     }
-    if (trimmed === oldName) {
+    const deck = appModel.decks.find((d) => d.id === deckId);
+    if (!deck || deck.source !== "user") return false;
+    if (trimmed === deck.name) {
       cancelEditUserDeck();
       return true;
     }
 
-    setUserDeckNames((prev) => prev.map((d) => (d === oldName ? trimmed : d)));
-    setCards((prev) =>
-      prev.map((card) => {
-        if (!isUserCard(card) || isSeedCard(card) || card.category !== oldName) return card;
-        return { ...card, category: trimmed };
-      }),
-    );
-
-    if (activeDeckView === oldName) setActiveDeckView(trimmed);
-    if (selectedCategory === oldName) setSelectedCategory(trimmed);
-    setStudyScope((scope) => {
-      if (scope.type === "normal") return scope;
-      if (scope.category === oldName) return { ...scope, category: trimmed };
-      return scope;
-    });
-    if (mixedStudy?.returnCategory === oldName) {
-      setMixedStudy({ ...mixedStudy, returnCategory: trimmed });
-    }
-    if (testSession?.category === oldName) {
-      setTestSession({ ...testSession, category: trimmed });
-    }
+    setAppModel((prev) => ({
+      ...prev,
+      decks: prev.decks.map((d) =>
+        d.id === deckId ? { ...d, name: trimmed, updatedAt: Date.now() } : d,
+      ),
+    }));
 
     cancelEditUserDeck();
     return true;
@@ -2498,8 +2793,8 @@ export default function Home() {
     applyUserDeckRename(editingUserDeck, editingUserDeckInput);
   }
 
-  function deleteUserDeck(name: string) {
-    if (!isUserDeckName(name, userDeckNames)) return;
+  function deleteUserDeck(deckId: string) {
+    if (!isUserDeckId(deckId, appModel.decks)) return;
     if (
       !window.confirm(
         "Bu deste silinsin mi? Kelimeler silinmeyecek, sadece Deste yok durumuna taşınacak.",
@@ -2508,40 +2803,44 @@ export default function Home() {
       return;
     }
 
-    setUserDeckNames((prev) => prev.filter((d) => d !== name));
-    setCards((prev) =>
-      prev.map((card) => {
-        if (!isUserCard(card) || isSeedCard(card) || card.category !== name) return card;
-        return { ...card, category: "" };
-      }),
-    );
+    setAppModel((prev) => ({
+      words: prev.words,
+      decks: prev.decks.filter((d) => d.id !== deckId),
+      deckWords: prev.deckWords.filter((dw) => dw.deckId !== deckId),
+    }));
 
-    if (editingUserDeck === name) cancelEditUserDeck();
+    if (editingUserDeck === deckId) cancelEditUserDeck();
     setUserDeckValidation(null);
 
-    if (activeDeckView === name) {
+    if (activeDeckView === deckId) {
       closeDeckDetail();
       setActiveTab("words");
       return;
     }
-    if (selectedCategory === name) setSelectedCategory("all");
+    if (selectedCategory === deckId) setSelectedCategory("all");
     setStudyScope((scope) => {
       if (scope.type === "normal") return scope;
-      if (scope.category === name) return { type: scope.type };
+      if (scope.category === deckId) return { type: scope.type };
       return scope;
     });
-    if (mixedStudy?.returnCategory === name) setMixedStudy(null);
-    if (testSession?.category === name) setTestSession(null);
+    if (mixedStudy?.returnCategory === deckId) setMixedStudy(null);
+    if (testSession?.category === deckId) setTestSession(null);
   }
 
   function handleAddDeck() {
     const name = newUserDeckName.trim();
-    const err = validateUserDeckName(name, userDeckNames);
+    const err = validateUserDeckName(name, appModel.decks);
     if (err) {
       setUserDeckValidation(err);
       return;
     }
-    setUserDeckNames((prev) => (prev.includes(name) ? prev : [...prev, name]));
+    const now = Date.now();
+    const usedIds = new Set(appModel.decks.map((d) => d.id));
+    const id = userDeckIdFromName(name, usedIds);
+    setAppModel((prev) => ({
+      ...prev,
+      decks: [...prev.decks, { id, name, source: "user", createdAt: now, updatedAt: now }],
+    }));
     setNewUserDeckName("");
     setUserDeckValidation(null);
   }
@@ -2551,12 +2850,10 @@ export default function Home() {
     setWordDetailUiMode("view");
     setWordDetailValidation(null);
     setWordDetailEditBaseline(null);
-    setWordDetailCategoryComboOpen(false);
   }
 
   function beginCreateWordFromAddTab() {
     const now = Date.now();
-    setWordDetailCategoryComboOpen(false);
     setWordDetailValidation(null);
     setWordDetailEditBaseline(null);
     setSelectedWordCard({
@@ -2564,6 +2861,7 @@ export default function Home() {
       front: "",
       back: "",
       category: "",
+      deckIds: [],
       progress: {
         flashcard: createInitialProgress(now),
         writing: createInitialProgress(now),
@@ -2591,7 +2889,6 @@ export default function Home() {
     setSelectedWordCard(structuredClone(live));
     setWordDetailUiMode("edit");
     setWordDetailValidation(null);
-    setWordDetailCategoryComboOpen(false);
   }
 
   function cancelWordDetailForm() {
@@ -2603,7 +2900,6 @@ export default function Home() {
       const id = selectedWordCard.id;
       setWordDetailUiMode("view");
       setWordDetailValidation(null);
-      setWordDetailCategoryComboOpen(false);
       const nextCard = cards.find((c) => c.id === id) ?? wordDetailEditBaseline;
       setWordDetailEditBaseline(null);
       setSelectedWordCard(nextCard);
@@ -2622,10 +2918,7 @@ export default function Home() {
     }
     setWordDetailValidation(null);
 
-    const category = selectedWordCard.category.trim();
-    if (category && !SEED_CATEGORY_SET.has(category)) {
-      setUserDeckNames((prev) => (prev.includes(category) ? prev : [...prev, category]));
-    }
+    const deckIds = [...new Set(selectedWordCard.deckIds.filter((id) => appModel.decks.some((d) => d.id === id)))];
 
     const forms = trimWordForms(selectedWordCard.forms);
     const examplesRaw =
@@ -2655,11 +2948,10 @@ export default function Home() {
     if (wordDetailUiMode === "create") {
       const now = Date.now();
       const id = `custom-${now}-${Math.random().toString(36).slice(2, 9)}`;
-      const newCard: Card = {
+      const newWord: Word = {
         id,
         front,
         back,
-        category,
         progress: {
           flashcard: createInitialProgress(now),
           writing: createInitialProgress(now),
@@ -2673,8 +2965,16 @@ export default function Home() {
         wordType,
         wordTypeTr,
       };
-      const updatedCards = [...cards, newCard];
-      setCards(updatedCards);
+      setAppModel((prev) => ({
+        words: [...prev.words, newWord],
+        decks: prev.decks,
+        deckWords: setWordDeckLinks(id, deckIds, prev.deckWords),
+      }));
+      const updatedCards = buildCardsFromModel({
+        words: [...appModel.words, newWord],
+        decks: appModel.decks,
+        deckWords: setWordDeckLinks(id, deckIds, appModel.deckWords),
+      });
       setCurrentIndex(
         pickNextCardIndex(
           updatedCards,
@@ -2693,31 +2993,35 @@ export default function Home() {
     const existing = cards.find((c) => c.id === id);
     if (!existing || !isUserCard(existing) || isSeedCard(existing)) return;
 
-    const updatedCard: Card = {
-      ...existing,
+    const updatedWord: Word = {
+      ...cardToWord(existing),
       front,
       back,
-      category,
       forms,
       examples,
       sources,
       cefrLevel,
       wordType,
       wordTypeTr,
-      id: existing.id,
-      progress: existing.progress,
-      weakModes: existing.weakModes ?? { flashcard: false, writing: false },
       source: "user",
     };
 
-    const updatedCards = cards.map((c) => (c.id === id ? updatedCard : c));
-    setCards(updatedCards);
+    setAppModel((prev) => ({
+      words: prev.words.map((w) => (w.id === id ? updatedWord : w)),
+      decks: prev.decks,
+      deckWords: setWordDeckLinks(id, deckIds, prev.deckWords),
+    }));
+    const updatedCard = buildCardsFromModel({
+      words: appModel.words.map((w) => (w.id === id ? updatedWord : w)),
+      decks: appModel.decks,
+      deckWords: setWordDeckLinks(id, deckIds, appModel.deckWords),
+    }).find((c) => c.id === id)!;
     setWordDetailUiMode("view");
     setWordDetailEditBaseline(null);
     setSelectedWordCard(updatedCard);
     setCurrentIndex(
       pickNextCardIndex(
-        updatedCards,
+        updatedCard ? cards.map((c) => (c.id === id ? updatedCard : c)) : cards,
         sessionQueues[activeMode],
         queueCooldowns[activeMode],
         selectedCategory,
@@ -2758,8 +3062,12 @@ export default function Home() {
     });
     setPendingWritingReview((p) => (p?.reviewedCardId === id ? null : p));
 
+    setAppModel((prev) => ({
+      words: prev.words.filter((w) => w.id !== id),
+      decks: prev.decks,
+      deckWords: prev.deckWords.filter((dw) => dw.wordId !== id),
+    }));
     const nextCards = cards.filter((c) => c.id !== id);
-    setCards(nextCards);
     closeWordDetailScreen();
 
     setCurrentIndex(
@@ -2776,6 +3084,15 @@ export default function Home() {
 
   function patchWordDetailDraft(patch: Partial<Card>) {
     setSelectedWordCard((prev) => (prev ? { ...prev, ...patch } : prev));
+  }
+
+  function toggleWordDetailDeck(deckId: string) {
+    setSelectedWordCard((prev) => {
+      if (!prev) return prev;
+      const has = prev.deckIds.includes(deckId);
+      const deckIds = has ? prev.deckIds.filter((id) => id !== deckId) : [...prev.deckIds, deckId];
+      return { ...prev, deckIds };
+    });
   }
 
   function clearFlashcardSessionState() {
@@ -2924,18 +3241,17 @@ export default function Home() {
     }
   }
 
-  function navigateToDeckFromWordDetail(deckLabel: string) {
+  function navigateToDeckFromWordDetail(deckId: string) {
     closeWordDetailScreen();
     setActiveTab("words");
     setDeckSearchQuery("");
     setDeckFilters(INITIAL_DECK_FILTERS);
     setDeckFilterPanelOpen(false);
     setWordbookSearchQuery("");
-    const trimmed = deckLabel.trim();
-    if (trimmed === "Tüm Kelimeler" || trimmed.toLowerCase() === "all") {
+    if (deckId === "all") {
       setActiveDeckView("all");
     } else {
-      setActiveDeckView(trimmed);
+      setActiveDeckView(deckId);
     }
   }
 
@@ -2988,7 +3304,7 @@ export default function Home() {
   const deckDetailCards = useMemo(() => {
     if (activeDeckView === "all") return cards;
     if (activeDeckView === null) return [];
-    return cards.filter((card) => card.category === activeDeckView);
+    return cards.filter((card) => card.deckIds.includes(activeDeckView));
   }, [cards, activeDeckView]);
 
   const deckDetailHasActiveFilters = useMemo(
@@ -3025,18 +3341,18 @@ export default function Home() {
   );
 
   const filteredWordbookActiveList = useMemo(
-    () => filterWordbookCardsBySearch(wordbookActiveList, wordbookSearchQuery),
-    [wordbookActiveList, wordbookSearchQuery],
+    () => filterWordbookCardsBySearch(wordbookActiveList, wordbookSearchQuery, appModel.decks),
+    [wordbookActiveList, wordbookSearchQuery, appModel.decks],
   );
 
   const filteredDueFlashcardCards = useMemo(
-    () => filterWordbookCardsBySearch(wordbookDueFlashcardCards, wordbookSearchQuery),
-    [wordbookDueFlashcardCards, wordbookSearchQuery],
+    () => filterWordbookCardsBySearch(wordbookDueFlashcardCards, wordbookSearchQuery, appModel.decks),
+    [wordbookDueFlashcardCards, wordbookSearchQuery, appModel.decks],
   );
 
   const filteredDueWritingCards = useMemo(
-    () => filterWordbookCardsBySearch(wordbookDueWritingCards, wordbookSearchQuery),
-    [wordbookDueWritingCards, wordbookSearchQuery],
+    () => filterWordbookCardsBySearch(wordbookDueWritingCards, wordbookSearchQuery, appModel.decks),
+    [wordbookDueWritingCards, wordbookSearchQuery, appModel.decks],
   );
 
   const testCurrentCard = useMemo(() => {
@@ -3381,7 +3697,7 @@ export default function Home() {
 
   function renderTestMode() {
     if (!testSession) return null;
-    const deckTitle = testSession.category === "all" ? "Tüm Kelimeler" : testSession.category;
+    const deckTitle = getDeckDisplayName(testSession.category, appModel.decks);
     const backLine =
       testSession.category === "all" ? "← Tüm Kelimeler'e dön" : `← ${deckTitle} destesine dön`;
 
@@ -3588,14 +3904,14 @@ export default function Home() {
                 </p>
                 {studyScope.category && (
                   <p className="study-scope-banner-sub study-scope-banner-category">
-                    Kategori: {studyScope.category}
+                    Deste: {getDeckDisplayName(studyScope.category, appModel.decks)}
                   </p>
                 )}
               </div>
             )}
             {studyScope.type === "normal" && (
               <p className="study-deck-context">
-                {selectedCategory === "all" ? "Tüm Kelimeler çalışılıyor" : `${selectedCategory} destesi çalışılıyor`}
+                {selectedCategory === "all" ? "Tüm Kelimeler çalışılıyor" : `${getDeckDisplayName(selectedCategory, appModel.decks)} destesi çalışılıyor`}
               </p>
             )}
             <div className="stats-grid">
@@ -3641,10 +3957,8 @@ export default function Home() {
               onSaveUserWord={saveUserWordFromDetail}
               onDeleteUserWord={deleteUserWordFromDetail}
               validationMessage={wordDetailValidation}
-              filteredCategorySuggestions={filteredAddCategorySuggestions}
-              categoryComboOpen={wordDetailCategoryComboOpen}
-              onCategoryComboOpenChange={setWordDetailCategoryComboOpen}
-              categoryComboWrapRef={wordDetailCategoryComboWrapRef}
+              allDecks={sortedDecks}
+              onToggleDeck={toggleWordDetailDeck}
             />
           ) : (
             <>
@@ -3678,7 +3992,7 @@ export default function Home() {
                 className="deck-card deck-card-clickable"
                 onClick={() => enterDeckDetail(deck.category)}
               >
-                <h2 className="deck-card-title">{deck.category}</h2>
+                <h2 className="deck-card-title">{deck.name}</h2>
                 <div className="deck-card-meta">
                   <div>{deck.total} kelime</div>
                   <div>
@@ -3799,7 +4113,7 @@ export default function Home() {
                 ) : (
                   <>
                     <h2 className="deck-detail-title">
-                      {activeDeckView === "all" ? "Tüm Kelimeler" : activeDeckView}
+                      {activeDeckView === "all" ? "Tüm Kelimeler" : getDeckDisplayName(activeDeckView, appModel.decks)}
                     </h2>
                     <p className="deck-detail-meta-line">
                       {deckDetailListRestricted
@@ -4219,10 +4533,8 @@ export default function Home() {
               onSaveUserWord={saveUserWordFromDetail}
               onDeleteUserWord={deleteUserWordFromDetail}
               validationMessage={wordDetailValidation}
-              filteredCategorySuggestions={filteredAddCategorySuggestions}
-              categoryComboOpen={wordDetailCategoryComboOpen}
-              onCategoryComboOpenChange={setWordDetailCategoryComboOpen}
-              categoryComboWrapRef={wordDetailCategoryComboWrapRef}
+              allDecks={sortedDecks}
+              onToggleDeck={toggleWordDetailDeck}
             />
           ) : (
             <>
@@ -4412,13 +4724,13 @@ export default function Home() {
                                 <ul className="wordbook-list">
                                   {filteredDueFlashcardCards.map((card, index) => {
                                     const prev = index > 0 ? filteredDueFlashcardCards[index - 1] : null;
-                                    const showGroup = !prev || prev.category !== card.category;
+                                    const showGroup = !prev || !wordbookGroupMatches(prev, card);
                                     return (
                                       <li key={card.id} className="wordbook-list-item">
                                         {showGroup && (
                                           <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
                                             <span className="wordbook-group-title">
-                                              {card.category.trim() || "Deste yok"}
+                                              {primaryDeckLabel(card, appModel.decks)}
                                             </span>
                                             <div className="wordbook-group-actions wordbook-category-actions">
                                               <WordbookStudyMenu
@@ -4427,10 +4739,10 @@ export default function Home() {
                                                 onOpenChange={setWordbookStudyMenuId}
                                                 allowWriting={false}
                                                 onFlashcard={() =>
-                                                  startWordbookStudy("wordbook-due", "flashcard", card.category)
+                                                  startWordbookStudy("wordbook-due", "flashcard", primaryDeckId(card) || undefined)
                                                 }
                                                 onWriting={() =>
-                                                  startWordbookStudy("wordbook-due", "writing", card.category)
+                                                  startWordbookStudy("wordbook-due", "writing", primaryDeckId(card) || undefined)
                                                 }
                                               />
                                             </div>
@@ -4438,6 +4750,7 @@ export default function Home() {
                                         )}
                                         <WordbookWordRow
                                           card={card}
+                                          deckLabel={formatCardDeckLabel(card, appModel.decks)}
                                           modeChipLabel="Flashcard"
                                           onOpen={() => setSelectedWordCard(card)}
                                           onOpenEdit={
@@ -4489,13 +4802,13 @@ export default function Home() {
                                 <ul className="wordbook-list">
                                   {filteredDueWritingCards.map((card, index) => {
                                     const prev = index > 0 ? filteredDueWritingCards[index - 1] : null;
-                                    const showGroup = !prev || prev.category !== card.category;
+                                    const showGroup = !prev || !wordbookGroupMatches(prev, card);
                                     return (
                                       <li key={card.id} className="wordbook-list-item">
                                         {showGroup && (
                                           <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
                                             <span className="wordbook-group-title">
-                                              {card.category.trim() || "Deste yok"}
+                                              {primaryDeckLabel(card, appModel.decks)}
                                             </span>
                                             <div className="wordbook-group-actions wordbook-category-actions">
                                               <WordbookStudyMenu
@@ -4504,10 +4817,10 @@ export default function Home() {
                                                 onOpenChange={setWordbookStudyMenuId}
                                                 allowFlashcard={false}
                                                 onFlashcard={() =>
-                                                  startWordbookStudy("wordbook-due", "flashcard", card.category)
+                                                  startWordbookStudy("wordbook-due", "flashcard", primaryDeckId(card) || undefined)
                                                 }
                                                 onWriting={() =>
-                                                  startWordbookStudy("wordbook-due", "writing", card.category)
+                                                  startWordbookStudy("wordbook-due", "writing", primaryDeckId(card) || undefined)
                                                 }
                                               />
                                             </div>
@@ -4515,6 +4828,7 @@ export default function Home() {
                                         )}
                                         <WordbookWordRow
                                           card={card}
+                                          deckLabel={formatCardDeckLabel(card, appModel.decks)}
                                           modeChipLabel="Yazma"
                                           onOpen={() => setSelectedWordCard(card)}
                                           onOpenEdit={
@@ -4564,41 +4878,42 @@ export default function Home() {
                 <ul className="wordbook-list">
                   {filteredWordbookActiveList.map((card, index) => {
                     const prev = index > 0 ? filteredWordbookActiveList[index - 1] : null;
-                    const showGroup = !prev || prev.category !== card.category;
+                    const showGroup = !prev || !wordbookGroupMatches(prev, card);
                     return (
                       <li key={card.id} className="wordbook-list-item">
                         {showGroup && wordbookView === "today" && (
                           <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
-                            <span className="wordbook-group-title">{card.category.trim() || "Deste yok"}</span>
+                            <span className="wordbook-group-title">{primaryDeckLabel(card, appModel.decks)}</span>
                             <div className="wordbook-group-actions wordbook-category-actions">
                               <WordbookStudyMenu
                                 menuId={`today-cat-${card.id}`}
                                 openMenuId={wordbookStudyMenuId}
                                 onOpenChange={setWordbookStudyMenuId}
                                 triggerLabel="Çalış"
-                                onFlashcard={() => startWordbookStudy("wordbook-today", "flashcard", card.category)}
-                                onWriting={() => startWordbookStudy("wordbook-today", "writing", card.category)}
+                                onFlashcard={() => startWordbookStudy("wordbook-today", "flashcard", primaryDeckId(card) || undefined)}
+                                onWriting={() => startWordbookStudy("wordbook-today", "writing", primaryDeckId(card) || undefined)}
                               />
                             </div>
                           </div>
                         )}
                         {showGroup && wordbookView === "all" && (
                           <div className="wordbook-group-head wordbook-group-head-row wordbook-category-header">
-                            <span className="wordbook-group-title">{card.category.trim() || "Deste yok"}</span>
+                            <span className="wordbook-group-title">{primaryDeckLabel(card, appModel.decks)}</span>
                             <div className="wordbook-group-actions wordbook-category-actions">
                               <WordbookStudyMenu
                                 menuId={`all-cat-${card.id}`}
                                 openMenuId={wordbookStudyMenuId}
                                 onOpenChange={setWordbookStudyMenuId}
                                 triggerLabel="Çalış"
-                                onFlashcard={() => startWordbookStudy("wordbook-all", "flashcard", card.category)}
-                                onWriting={() => startWordbookStudy("wordbook-all", "writing", card.category)}
+                                onFlashcard={() => startWordbookStudy("wordbook-all", "flashcard", primaryDeckId(card) || undefined)}
+                                onWriting={() => startWordbookStudy("wordbook-all", "writing", primaryDeckId(card) || undefined)}
                               />
                             </div>
                           </div>
                         )}
                         <WordbookWordRow
                           card={card}
+                          deckLabel={formatCardDeckLabel(card, appModel.decks)}
                           onOpen={() => setSelectedWordCard(card)}
                           onOpenEdit={
                             isUserCard(card) && !isSeedCard(card)
@@ -4636,7 +4951,7 @@ export default function Home() {
             <article className="mvp-card">
               <div className="card-meta">
                 <span>Aktif Kart</span>
-                <span>Kategori: {currentCard.category}</span>
+                <span>Deste: {formatCardDeckLabel(currentCard, appModel.decks)}</span>
               </div>
 
               <h2 className="card-label">Türkçe</h2>
@@ -4650,7 +4965,7 @@ export default function Home() {
               </div>
 
               <p className="card-secondary-info">
-                Kategori: {currentCard.category} · Hata: {currentCard.progress.flashcard.mistakeCount} · Aralık:{" "}
+                Deste: {formatCardDeckLabel(currentCard, appModel.decks)} · Hata: {currentCard.progress.flashcard.mistakeCount} · Aralık:{" "}
                 {formatIntervalTR(currentCard.progress.flashcard.interval)} · Sonraki tekrar:{" "}
                 {formatDateTR(currentCard.progress.flashcard.dueDate)}
               </p>
@@ -4718,7 +5033,7 @@ export default function Home() {
             <article className="mvp-card">
               <div className="card-meta">
                 <span>Yazma Pratiği</span>
-                <span>Kategori: {currentCard.category}</span>
+                <span>Deste: {formatCardDeckLabel(currentCard, appModel.decks)}</span>
               </div>
               <h2 className="card-label">Türkçe</h2>
               <p className="card-main">{currentCard.front}</p>
@@ -4778,7 +5093,7 @@ export default function Home() {
               )}
 
               <p className="card-secondary-info">
-                Kategori: {currentCard.category} · Hata: {currentCard.progress.writing.mistakeCount} · Aralık:{" "}
+                Deste: {formatCardDeckLabel(currentCard, appModel.decks)} · Hata: {currentCard.progress.writing.mistakeCount} · Aralık:{" "}
                 {formatIntervalTR(currentCard.progress.writing.interval)} · Sonraki tekrar:{" "}
                 {formatDateTR(currentCard.progress.writing.dueDate)}
               </p>
@@ -4824,10 +5139,8 @@ export default function Home() {
               onSaveUserWord={saveUserWordFromDetail}
               onDeleteUserWord={deleteUserWordFromDetail}
               validationMessage={wordDetailValidation}
-              filteredCategorySuggestions={filteredAddCategorySuggestions}
-              categoryComboOpen={wordDetailCategoryComboOpen}
-              onCategoryComboOpenChange={setWordDetailCategoryComboOpen}
-              categoryComboWrapRef={wordDetailCategoryComboWrapRef}
+              allDecks={sortedDecks}
+              onToggleDeck={toggleWordDetailDeck}
             />
           ) : activeTab === "add" ? (
           <div className="add-tab-page">

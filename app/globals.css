@@ -2011,6 +2011,16 @@ button.deck-card-clickable:focus-visible {
   color: #64748b;
 }
 
+.word-detail-deck-pick-hint {
+  margin: 0 0 10px;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.word-detail-deck-picker {
+  margin: 8px 0 12px;
+}
+
 .word-detail-forms-editor,
 .word-detail-examples-editor,
 .word-detail-sources-editor {

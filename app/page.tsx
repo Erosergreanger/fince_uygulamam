@@ -464,6 +464,9 @@ function WordDetailPageView({
             autoComplete="off"
             spellCheck={false}
           />
+          <p className="word-detail-field-hint">
+            Birden fazla anlamı ; , veya / ile ayırabilirsin.
+          </p>
 
           <div className="word-detail-field-label">Desteler</div>
           <p className="word-detail-deck-pick-hint">İsteğe bağlı; hiçbiri seçilmezse Deste yok olarak kaydedilir.</p>
@@ -1560,6 +1563,32 @@ function findWordSuggestions(
   return [...backMatches, ...frontMatches].slice(0, limit);
 }
 
+function splitTranslationAlternatives(value: string): string[] {
+  return value
+    .split(/[;,/]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+type WritingExpectedSide = "back" | "front";
+
+function getWritingExpectedTargets(card: Card, expectedSide: WritingExpectedSide): string[] {
+  if (expectedSide === "back") {
+    const trimmed = card.back.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  const full = card.front.trim();
+  const parts = splitTranslationAlternatives(card.front);
+  const seen = new Set<string>();
+  const targets: string[] = [];
+  for (const value of [full, ...parts]) {
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    targets.push(value);
+  }
+  return targets;
+}
+
 function normalizeDeckFilterTr(value: string): string {
   return value.trim().toLocaleLowerCase("tr-TR");
 }
@@ -1886,6 +1915,85 @@ function levenshtein(a: string, b: string): number {
     }
   }
   return matrix[a.length][b.length];
+}
+
+function evaluateAnswerAgainstTargets(
+  userValue: string,
+  targets: string[],
+  options: {
+    displayAnswer: string;
+    confusionSet?: { value: string; feedback: string }[];
+    finnishAlmost?: boolean;
+  },
+): { result: AnswerResult; text: string; confusionHint?: string } {
+  const { displayAnswer, confusionSet, finnishAlmost = false } = options;
+  const userTrimmed = userValue.trim();
+  const userNormalized = normalizeAnswer(userValue);
+  const userLoose = normalizeLoose(userValue);
+
+  for (const target of targets) {
+    if (userTrimmed === target.trim()) {
+      return { result: "exact", text: "Harika, doğru ✅" };
+    }
+  }
+
+  for (const target of targets) {
+    const targetNormalized = normalizeAnswer(target);
+    const targetLoose = normalizeLoose(target);
+    if (userNormalized === targetNormalized || userLoose === targetLoose) {
+      return { result: "accepted", text: "Doğru kabul ettik ✅" };
+    }
+  }
+
+  const confusion = confusionSet?.find(
+    (item) =>
+      normalizeAnswer(item.value) === userNormalized || normalizeLoose(item.value) === userLoose,
+  );
+  if (confusion) {
+    return {
+      result: "confused",
+      text:
+        "Biraz karıştı 🔁 Doğru cevap: " +
+        displayAnswer +
+        ". Bu kelime yazma pratiğinde tekrar karşına çıkacak.",
+      confusionHint: confusion.feedback,
+    };
+  }
+
+  if (finnishAlmost) {
+    const stripU = stripFinnishDiacritics(userNormalized);
+    for (const target of targets) {
+      const stripT = stripFinnishDiacritics(normalizeAnswer(target));
+      if (stripU === stripT) {
+        return {
+          result: "almost",
+          text: `Çok yaklaştın 🌿 Doğru yazım: ${displayAnswer}. Fince özel karakter farkı var.`,
+        };
+      }
+    }
+
+    for (const target of targets) {
+      const targetNormalized = normalizeAnswer(target);
+      const distance = levenshtein(userNormalized, targetNormalized);
+      const len = targetNormalized.length;
+      const almost =
+        (len >= 2 && len <= 4 && distance <= 1) || (len >= 5 && distance <= 2);
+      if (almost) {
+        return {
+          result: "almost",
+          text: `Çok yaklaştın 🌿 Doğru yazım: ${displayAnswer}. Bu kelimeyi yazarken biraz daha pekiştireceğiz.`,
+        };
+      }
+    }
+  }
+
+  return {
+    result: "wrong",
+    text:
+      "Sorun değil, tekrar edeceğiz 🌱 Doğru cevap: " +
+      displayAnswer +
+      ". Bu kelimeyi yakın zamanda tekrar soracağız.",
+  };
 }
 
 function getWordStudyStatus(card: Card): string {
@@ -2827,65 +2935,17 @@ export default function Home() {
     setMixedStudy(null);
   }
 
-  function evaluateWritingAnswer(card: Card, userValue: string): { result: AnswerResult; text: string; confusionHint?: string } {
-    const userTrimmed = userValue.trim();
-    const targetTrimmed = card.back.trim();
-    const userNormalized = normalizeAnswer(userValue);
-    const targetNormalized = normalizeAnswer(card.back);
-    const userLoose = normalizeLoose(userValue);
-    const targetLoose = normalizeLoose(card.back);
-
-    if (userTrimmed === targetTrimmed) {
-      return { result: "exact", text: "Harika, doğru ✅" };
-    }
-
-    if (userNormalized === targetNormalized || userLoose === targetLoose) {
-      return { result: "accepted", text: "Doğru kabul ettik ✅" };
-    }
-
-    const confusion = card.confusionSet?.find(
-      (item) =>
-        normalizeAnswer(item.value) === userNormalized || normalizeLoose(item.value) === userLoose,
-    );
-    if (confusion) {
-      return {
-        result: "confused",
-        text:
-          "Biraz karıştı 🔁 Doğru cevap: " +
-          card.back +
-          ". Bu kelime yazma pratiğinde tekrar karşına çıkacak.",
-        confusionHint: confusion.feedback,
-      };
-    }
-
-    const stripU = stripFinnishDiacritics(userNormalized);
-    const stripT = stripFinnishDiacritics(targetNormalized);
-    if (stripU === stripT) {
-      return {
-        result: "almost",
-        text: `Çok yaklaştın 🌿 Doğru yazım: ${card.back}. Fince özel karakter farkı var.`,
-      };
-    }
-
-    const distance = levenshtein(userNormalized, targetNormalized);
-    const len = targetNormalized.length;
-    const almost =
-      (len >= 2 && len <= 4 && distance <= 1) || (len >= 5 && distance <= 2);
-
-    if (almost) {
-      return {
-        result: "almost",
-        text: `Çok yaklaştın 🌿 Doğru yazım: ${card.back}. Bu kelimeyi yazarken biraz daha pekiştireceğiz.`,
-      };
-    }
-
-    return {
-      result: "wrong",
-      text:
-        "Sorun değil, tekrar edeceğiz 🌱 Doğru cevap: " +
-        card.back +
-        ". Bu kelimeyi yakın zamanda tekrar soracağız.",
-    };
+  function evaluateWritingAnswer(
+    card: Card,
+    userValue: string,
+    expectedSide: WritingExpectedSide = "back",
+  ): { result: AnswerResult; text: string; confusionHint?: string } {
+    const targets = getWritingExpectedTargets(card, expectedSide);
+    return evaluateAnswerAgainstTargets(userValue, targets, {
+      displayAnswer: expectedSide === "back" ? card.back : card.front,
+      confusionSet: expectedSide === "back" ? card.confusionSet : undefined,
+      finnishAlmost: expectedSide === "back",
+    });
   }
 
   function commitReviewedCard(updatedCard: Card) {

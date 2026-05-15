@@ -3881,10 +3881,10 @@ export default function Home() {
               <button type="button" className="btn btn-ghost deck-detail-back" onClick={leaveStudySession}>
                 {(() => {
                   if (studyScope.type !== "normal") return "← Kelime Defteri'ne dön";
-                  const cat = selectedCategory?.trim();
-                  if (!cat) return "← Kelimelere dön";
-                  if (cat === "all") return "← Tüm Kelimeler'e dön";
-                  return `← ${cat} destesine dön`;
+                  const deckId = selectedCategory?.trim();
+                  if (!deckId) return "← Kelimelere dön";
+                  if (deckId === "all") return "← Tüm Kelimeler'e dön";
+                  return `← ${getDeckDisplayName(deckId, appModel.decks)} destesine dön`;
                 })()}
               </button>
             </div>

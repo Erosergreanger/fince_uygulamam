@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -197,6 +198,13 @@ type WordDetailPageViewProps = {
   onSaveUserWord?: () => void;
   onDeleteUserWord?: () => void;
   validationMessage?: string | null;
+  wordSuggestions?: Card[];
+  exactDuplicate?: Card | null;
+  createDuplicateOverride?: boolean;
+  onSelectSuggestion?: (card: Card) => void;
+  onOpenExistingWord?: (card: Card) => void;
+  onAllowDuplicateCreate?: () => void;
+  formatSuggestionDeckLabel?: (card: Card) => string;
 };
 
 const WORD_TYPE_TR_TO_ENUM: Record<string, WordType> = {
@@ -225,6 +233,13 @@ function WordDetailPageView({
   validationMessage,
   allDecks,
   onToggleDeck,
+  wordSuggestions = [],
+  exactDuplicate = null,
+  createDuplicateOverride = false,
+  onSelectSuggestion,
+  onOpenExistingWord,
+  onAllowDuplicateCreate,
+  formatSuggestionDeckLabel,
 }: WordDetailPageViewProps) {
   const fc = card.progress.flashcard;
   const wr = card.progress.writing;
@@ -350,6 +365,94 @@ function WordDetailPageView({
             autoComplete="off"
             spellCheck={false}
           />
+          {uiMode === "create" && wordSuggestions.length > 0 ? (
+            <div className="word-suggestions-panel" role="region" aria-label="Benzer kelimeler">
+              <h3 className="word-suggestions-title">Benzer kelimeler</h3>
+              <p className="word-suggestions-lead">
+                Mevcut kayıtları kontrol et; istersen var olan kelimeyi açabilirsin.
+              </p>
+              <ul className="word-suggestions-list">
+                {wordSuggestions.map((suggestion) => {
+                  const deckLabel = formatSuggestionDeckLabel
+                    ? formatSuggestionDeckLabel(suggestion)
+                    : suggestion.decks?.join(", ") || suggestion.category.trim() || "Deste yok";
+                  return (
+                    <li key={suggestion.id}>
+                      <button
+                        type="button"
+                        className="word-suggestion-card"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onSelectSuggestion?.(suggestion);
+                        }}
+                      >
+                        <div className="word-suggestion-main">
+                          <strong className="word-suggestion-fi">{suggestion.back}</strong>
+                          <span className="word-suggestion-tr">{suggestion.front}</span>
+                        </div>
+                        <span className="word-suggestion-decks">{deckLabel}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
+          {uiMode === "create" && exactDuplicate && !createDuplicateOverride ? (
+            <div className="word-detail-duplicate-panel" role="alert">
+              <p className="word-detail-duplicate-title">Bu Fince kelime zaten kayıtlı.</p>
+              <div className="word-detail-duplicate-card">
+                <span className="word-detail-duplicate-fi">{exactDuplicate.back}</span>
+                <span className="word-detail-duplicate-tr">{exactDuplicate.front}</span>
+                <span className="word-detail-duplicate-decks">
+                  {formatSuggestionDeckLabel
+                    ? formatSuggestionDeckLabel(exactDuplicate)
+                    : exactDuplicate.decks?.join(", ") || exactDuplicate.category.trim() || "Deste yok"}
+                </span>
+              </div>
+              <div className="word-detail-duplicate-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost word-detail-duplicate-btn"
+                  onClick={() => onOpenExistingWord?.(exactDuplicate)}
+                >
+                  Mevcut kelimeyi aç
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary word-detail-duplicate-btn"
+                  onClick={onAllowDuplicateCreate}
+                >
+                  Yine de yeni kayıt oluştur
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {uiMode === "edit" && exactDuplicate ? (
+            <div className="word-detail-duplicate-panel word-detail-duplicate-panel--edit" role="alert">
+              <p className="word-detail-duplicate-title">
+                Bu Fince kelime zaten başka bir kayıtta var. Lütfen mevcut kelimeyi düzenleyin veya farklı bir
+                kelime yazın.
+              </p>
+              <div className="word-detail-duplicate-card">
+                <span className="word-detail-duplicate-fi">{exactDuplicate.back}</span>
+                <span className="word-detail-duplicate-tr">{exactDuplicate.front}</span>
+                <span className="word-detail-duplicate-decks">
+                  {formatSuggestionDeckLabel
+                    ? formatSuggestionDeckLabel(exactDuplicate)
+                    : exactDuplicate.decks?.join(", ") || exactDuplicate.category.trim() || "Deste yok"}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost word-detail-duplicate-btn"
+                onClick={() => onOpenExistingWord?.(exactDuplicate)}
+              >
+                Mevcut kelimeyi aç
+              </button>
+            </div>
+          ) : null}
           <label className="word-detail-field-label" htmlFor="word-detail-tr">
             Türkçe anlam <span className="word-detail-req">*</span>
           </label>
@@ -1417,6 +1520,46 @@ function normalizeSearchValue(value: string): string {
   return stripFinnishDiacritics(value.trim().toLocaleLowerCase("fi-FI"));
 }
 
+function collapseWhitespace(value: string): string {
+  return value.trim().replace(/\s+/g, " ");
+}
+
+function normalizeWordIdentity(value: string): string {
+  return collapseWhitespace(value).toLocaleLowerCase("fi-FI");
+}
+
+function findExactDuplicateWord(cards: Card[], back: string, excludeId?: string): Card | undefined {
+  const identity = normalizeWordIdentity(back);
+  if (!identity) return undefined;
+  return cards.find((card) => {
+    if (excludeId && card.id === excludeId) return false;
+    if (card.id === WORD_DETAIL_CREATE_DRAFT_ID) return false;
+    return normalizeWordIdentity(card.back) === identity;
+  });
+}
+
+function findWordSuggestions(
+  cards: Card[],
+  query: string,
+  excludeId: string | undefined,
+  limit = 5,
+): Card[] {
+  const q = normalizeSearchValue(query);
+  if (q.length < 2) return [];
+  const backMatches: Card[] = [];
+  const frontMatches: Card[] = [];
+  for (const card of cards) {
+    if (excludeId && card.id === excludeId) continue;
+    if (card.id === WORD_DETAIL_CREATE_DRAFT_ID) continue;
+    if (normalizeSearchValue(card.back).includes(q)) {
+      backMatches.push(card);
+    } else if (normalizeSearchValue(card.front).includes(q)) {
+      frontMatches.push(card);
+    }
+  }
+  return [...backMatches, ...frontMatches].slice(0, limit);
+}
+
 function normalizeDeckFilterTr(value: string): string {
   return value.trim().toLocaleLowerCase("tr-TR");
 }
@@ -1503,15 +1646,103 @@ function sortWordbookCards(list: Card[]): Card[] {
   });
 }
 
+type WordRowActionsMenuProps = {
+  menuId: string;
+  openMenuId: string | null;
+  onOpenChange: (id: string | null) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+};
+
+function WordRowActionsMenu({ menuId, openMenuId, onOpenChange, onEdit, onDelete }: WordRowActionsMenuProps) {
+  const open = openMenuId === menuId;
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handlePointerDown(event: PointerEvent) {
+      const el = wrapRef.current;
+      if (el && !el.contains(event.target as Node)) {
+        onOpenChange(null);
+      }
+    }
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [open, onOpenChange]);
+
+  return (
+    <div ref={wrapRef} className="word-row-actions-wrap" onClick={(e) => e.stopPropagation()}>
+      {open ? (
+        <div className="word-row-actions-panel word-row-actions-panel--open" role="menu" aria-label="Kelime işlemleri">
+          <button
+            type="button"
+            className="word-row-actions-item"
+            role="menuitem"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenChange(null);
+              onEdit();
+            }}
+          >
+            Düzenle
+          </button>
+          <span className="word-row-actions-divider" aria-hidden />
+          <button
+            type="button"
+            className="word-row-actions-item word-row-actions-item--danger"
+            role="menuitem"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenChange(null);
+              onDelete();
+            }}
+          >
+            Sil
+          </button>
+        </div>
+      ) : null}
+      <button
+        type="button"
+        className={`word-row-actions-trigger${open ? " word-row-actions-trigger--open" : ""}`}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label="Kelime işlemleri"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenChange(open ? null : menuId);
+        }}
+      >
+        <span className="word-row-actions-trigger-icon" aria-hidden>
+          {"<"}
+        </span>
+      </button>
+    </div>
+  );
+}
+
 type WordbookWordRowProps = {
   card: Card;
   deckLabel?: string;
   onOpen: () => void;
   onOpenEdit?: () => void;
+  onDeleteUserWord?: () => void;
   modeChipLabel?: string;
+  rowActionsMenuId?: string;
+  openRowActionsMenuId?: string | null;
+  onRowActionsMenuOpenChange?: (id: string | null) => void;
 };
 
-function WordbookWordRow({ card, deckLabel: deckLabelProp, onOpen, onOpenEdit, modeChipLabel }: WordbookWordRowProps) {
+function WordbookWordRow({
+  card,
+  deckLabel: deckLabelProp,
+  onOpen,
+  onOpenEdit,
+  onDeleteUserWord,
+  modeChipLabel,
+  rowActionsMenuId,
+  openRowActionsMenuId,
+  onRowActionsMenuOpenChange,
+}: WordbookWordRowProps) {
   const deckLabel = deckLabelProp ?? (card.decks?.length ? card.decks.join(", ") : card.category.trim() || "Deste yok");
   return (
     <div
@@ -1534,23 +1765,19 @@ function WordbookWordRow({ card, deckLabel: deckLabelProp, onOpen, onOpenEdit, m
           {modeChipLabel ? <span className="wordbook-chip wordbook-chip-mode">{modeChipLabel}</span> : null}
         </div>
       </div>
-      <div className="wordbook-row-trail">
-        {onOpenEdit ? (
-          <button
-            type="button"
-            className="btn btn-ghost wordbook-row-edit"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenEdit();
-            }}
-          >
-            Düzenle
-          </button>
-        ) : null}
-        <span className="wordbook-row-chevron" aria-hidden>
-          ›
-        </span>
+      <div
+        className={`wordbook-row-trail${onOpenEdit && onDeleteUserWord ? " wordbook-row-trail--with-actions" : ""}`}
+      >
         <span className="word-status-pill">{getWordStudyStatus(card)}</span>
+        {onOpenEdit && onDeleteUserWord && rowActionsMenuId && onRowActionsMenuOpenChange ? (
+          <WordRowActionsMenu
+            menuId={rowActionsMenuId}
+            openMenuId={openRowActionsMenuId ?? null}
+            onOpenChange={onRowActionsMenuOpenChange}
+            onEdit={onOpenEdit}
+            onDelete={onDeleteUserWord}
+          />
+        ) : null}
       </div>
     </div>
   );
@@ -1862,6 +2089,7 @@ export default function Home() {
   const [wordbookView, setWordbookView] = useState<WordbookView>("home");
   const [wordbookSearchQuery, setWordbookSearchQuery] = useState("");
   const [wordbookStudyMenuId, setWordbookStudyMenuId] = useState<string | null>(null);
+  const [wordRowActionsMenuId, setWordRowActionsMenuId] = useState<string | null>(null);
   const [studyScope, setStudyScope] = useState<StudyScope>({ type: "normal" });
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [appModel, setAppModel] = useState<AppModelV2>({ words: [], decks: [], deckWords: [] });
@@ -1902,6 +2130,7 @@ export default function Home() {
   const [wordDetailUiMode, setWordDetailUiMode] = useState<WordDetailUiMode>("view");
   const [wordDetailValidation, setWordDetailValidation] = useState<string | null>(null);
   const [wordDetailEditBaseline, setWordDetailEditBaseline] = useState<Card | null>(null);
+  const [wordCreateDuplicateOverride, setWordCreateDuplicateOverride] = useState(false);
   const [newUserDeckName, setNewUserDeckName] = useState("");
   const [editingUserDeck, setEditingUserDeck] = useState<string | null>(null);
   const [editingUserDeckInput, setEditingUserDeckInput] = useState("");
@@ -1923,8 +2152,31 @@ export default function Home() {
     return cards.find((c) => c.id === selectedWordCard.id) ?? selectedWordCard;
   }, [selectedWordCard, cards, wordDetailUiMode]);
 
+  const wordDetailExactDuplicate = useMemo(() => {
+    if (!selectedWordCard || wordDetailUiMode === "view") return null;
+    const excludeId = wordDetailUiMode === "edit" ? selectedWordCard.id : undefined;
+    return findExactDuplicateWord(cards, selectedWordCard.back, excludeId) ?? null;
+  }, [cards, selectedWordCard, wordDetailUiMode]);
+
+  const wordDetailSuggestions = useMemo(() => {
+    if (!selectedWordCard || wordDetailUiMode !== "create") return [];
+    const backQ = selectedWordCard.back.trim();
+    const frontQ = selectedWordCard.front.trim();
+    const query = backQ.length >= 2 ? backQ : frontQ.length >= 2 ? frontQ : "";
+    if (!query) return [];
+    const draftIdentity = normalizeWordIdentity(selectedWordCard.back);
+    return findWordSuggestions(cards, query, WORD_DETAIL_CREATE_DRAFT_ID, 5).filter(
+      (card) => normalizeWordIdentity(card.back) !== draftIdentity,
+    );
+  }, [cards, selectedWordCard, wordDetailUiMode]);
+
+  const formatSuggestionDeckLabel = useCallback(
+    (card: Card) => formatCardDeckLabel(card, appModel.decks),
+    [appModel.decks],
+  );
+
   const wordDetailBackLabel = useMemo(() => {
-    if (activeTab === "add" && (wordDetailUiMode === "create" || wordDetailUiMode === "edit")) {
+    if (activeTab === "add" && selectedWordCard) {
       return "← Ekle'ye dön";
     }
     if (activeTab === "wordbook") {
@@ -2850,12 +3102,14 @@ export default function Home() {
     setWordDetailUiMode("view");
     setWordDetailValidation(null);
     setWordDetailEditBaseline(null);
+    setWordCreateDuplicateOverride(false);
   }
 
   function beginCreateWordFromAddTab() {
     const now = Date.now();
     setWordDetailValidation(null);
     setWordDetailEditBaseline(null);
+    setWordCreateDuplicateOverride(false);
     setSelectedWordCard({
       id: WORD_DETAIL_CREATE_DRAFT_ID,
       front: "",
@@ -2946,6 +3200,10 @@ export default function Home() {
       wordTypeTr && WORD_TYPE_TR_TO_ENUM[wordTypeTr] ? WORD_TYPE_TR_TO_ENUM[wordTypeTr] : undefined;
 
     if (wordDetailUiMode === "create") {
+      const duplicate = findExactDuplicateWord(cards, back);
+      if (duplicate && !wordCreateDuplicateOverride) {
+        return;
+      }
       const now = Date.now();
       const id = `custom-${now}-${Math.random().toString(36).slice(2, 9)}`;
       const newWord: Word = {
@@ -2985,6 +3243,7 @@ export default function Home() {
           studyScope,
         ),
       );
+      setWordCreateDuplicateOverride(false);
       closeWordDetailScreen();
       return;
     }
@@ -2992,6 +3251,14 @@ export default function Home() {
     const id = selectedWordCard.id;
     const existing = cards.find((c) => c.id === id);
     if (!existing || !isUserCard(existing) || isSeedCard(existing)) return;
+
+    const editDuplicate = findExactDuplicateWord(cards, back, id);
+    if (editDuplicate) {
+      setWordDetailValidation(
+        "Bu Fince kelime zaten başka bir kayıtta var. Lütfen mevcut kelimeyi düzenleyin veya farklı bir kelime yazın.",
+      );
+      return;
+    }
 
     const updatedWord: Word = {
       ...cardToWord(existing),
@@ -3031,11 +3298,10 @@ export default function Home() {
     );
   }
 
-  function deleteUserWordFromDetail() {
-    if (!selectedWordCard) return;
-    const id = selectedWordCard.id;
-    const target = cards.find((c) => c.id === id);
-    if (!target || !isUserCard(target) || isSeedCard(target)) return;
+  function deleteUserWord(card: Card) {
+    const id = card.id;
+    const target = cards.find((c) => c.id === id) ?? card;
+    if (!isUserCard(target) || isSeedCard(target)) return;
     if (!window.confirm("Bu kelime silinsin mi? Bu işlem geri alınamaz.")) return;
 
     const nextSessionQueues = {
@@ -3068,7 +3334,10 @@ export default function Home() {
       deckWords: prev.deckWords.filter((dw) => dw.wordId !== id),
     }));
     const nextCards = cards.filter((c) => c.id !== id);
-    closeWordDetailScreen();
+    if (selectedWordCard?.id === id) {
+      closeWordDetailScreen();
+    }
+    setWordRowActionsMenuId(null);
 
     setCurrentIndex(
       pickNextCardIndex(
@@ -3082,7 +3351,30 @@ export default function Home() {
     );
   }
 
+  function deleteUserWordFromDetail() {
+    if (!selectedWordCard) return;
+    deleteUserWord(selectedWordCard);
+  }
+
+  function openExistingWordFromDetail(card: Card) {
+    const live = cards.find((c) => c.id === card.id) ?? card;
+    setWordCreateDuplicateOverride(false);
+    setWordDetailValidation(null);
+    setWordDetailEditBaseline(null);
+    setSelectedWordCard(live);
+    setWordDetailUiMode("view");
+  }
+
+  function allowWordCreateDespiteDuplicate() {
+    setWordCreateDuplicateOverride(true);
+    setWordDetailValidation(null);
+  }
+
   function patchWordDetailDraft(patch: Partial<Card>) {
+    if (patch.back !== undefined) {
+      setWordCreateDuplicateOverride(false);
+      setWordDetailValidation(null);
+    }
     setSelectedWordCard((prev) => (prev ? { ...prev, ...patch } : prev));
   }
 
@@ -3959,6 +4251,13 @@ export default function Home() {
               validationMessage={wordDetailValidation}
               allDecks={sortedDecks}
               onToggleDeck={toggleWordDetailDeck}
+              wordSuggestions={wordDetailSuggestions}
+              exactDuplicate={wordDetailExactDuplicate}
+              createDuplicateOverride={wordCreateDuplicateOverride}
+              onSelectSuggestion={openExistingWordFromDetail}
+              onOpenExistingWord={openExistingWordFromDetail}
+              onAllowDuplicateCreate={allowWordCreateDespiteDuplicate}
+              formatSuggestionDeckLabel={formatSuggestionDeckLabel}
             />
           ) : (
             <>
@@ -4484,23 +4783,19 @@ export default function Home() {
                             </div>
                           ) : null}
                         </div>
-                        <div className="deck-word-row-trail">
-                          {isUserCard(card) && !isSeedCard(card) ? (
-                            <button
-                              type="button"
-                              className="btn btn-ghost deck-word-row-edit"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openUserWordInEditMode(card);
-                              }}
-                            >
-                              Düzenle
-                            </button>
-                          ) : null}
-                          <span className="deck-word-row-chevron" aria-hidden>
-                            ›
-                          </span>
+                        <div
+                          className={`deck-word-row-trail${isUserCard(card) && !isSeedCard(card) ? " deck-word-row-trail--with-actions" : ""}`}
+                        >
                           <span className="word-status-pill">{getWordStudyStatus(card)}</span>
+                          {isUserCard(card) && !isSeedCard(card) ? (
+                            <WordRowActionsMenu
+                              menuId={`deck-word-${card.id}`}
+                              openMenuId={wordRowActionsMenuId}
+                              onOpenChange={setWordRowActionsMenuId}
+                              onEdit={() => openUserWordInEditMode(card)}
+                              onDelete={() => deleteUserWord(card)}
+                            />
+                          ) : null}
                         </div>
                       </div>
                     </li>
@@ -4535,6 +4830,13 @@ export default function Home() {
               validationMessage={wordDetailValidation}
               allDecks={sortedDecks}
               onToggleDeck={toggleWordDetailDeck}
+              wordSuggestions={wordDetailSuggestions}
+              exactDuplicate={wordDetailExactDuplicate}
+              createDuplicateOverride={wordCreateDuplicateOverride}
+              onSelectSuggestion={openExistingWordFromDetail}
+              onOpenExistingWord={openExistingWordFromDetail}
+              onAllowDuplicateCreate={allowWordCreateDespiteDuplicate}
+              formatSuggestionDeckLabel={formatSuggestionDeckLabel}
             />
           ) : (
             <>
@@ -4758,6 +5060,16 @@ export default function Home() {
                                               ? () => openUserWordInEditMode(card)
                                               : undefined
                                           }
+                                          onDeleteUserWord={
+                                            isUserCard(card) && !isSeedCard(card)
+                                              ? () => deleteUserWord(card)
+                                              : undefined
+                                          }
+                                          rowActionsMenuId={
+                                            isUserCard(card) && !isSeedCard(card) ? `wordbook-${card.id}` : undefined
+                                          }
+                                          openRowActionsMenuId={wordRowActionsMenuId}
+                                          onRowActionsMenuOpenChange={setWordRowActionsMenuId}
                                         />
                                       </li>
                                     );
@@ -4836,6 +5148,16 @@ export default function Home() {
                                               ? () => openUserWordInEditMode(card)
                                               : undefined
                                           }
+                                          onDeleteUserWord={
+                                            isUserCard(card) && !isSeedCard(card)
+                                              ? () => deleteUserWord(card)
+                                              : undefined
+                                          }
+                                          rowActionsMenuId={
+                                            isUserCard(card) && !isSeedCard(card) ? `wordbook-${card.id}` : undefined
+                                          }
+                                          openRowActionsMenuId={wordRowActionsMenuId}
+                                          onRowActionsMenuOpenChange={setWordRowActionsMenuId}
                                         />
                                       </li>
                                     );
@@ -4920,6 +5242,14 @@ export default function Home() {
                               ? () => openUserWordInEditMode(card)
                               : undefined
                           }
+                          onDeleteUserWord={
+                            isUserCard(card) && !isSeedCard(card) ? () => deleteUserWord(card) : undefined
+                          }
+                          rowActionsMenuId={
+                            isUserCard(card) && !isSeedCard(card) ? `wordbook-${card.id}` : undefined
+                          }
+                          openRowActionsMenuId={wordRowActionsMenuId}
+                          onRowActionsMenuOpenChange={setWordRowActionsMenuId}
                         />
                       </li>
                     );
@@ -5117,10 +5447,7 @@ export default function Home() {
           </article>
         )}
 
-        {activeTab === "add" &&
-          selectedWordCard &&
-          detailWordCard &&
-          (wordDetailUiMode === "create" || wordDetailUiMode === "edit") ? (
+        {activeTab === "add" && selectedWordCard && detailWordCard ? (
             <WordDetailPageView
               card={detailWordCard}
               backLabel={wordDetailBackLabel}
@@ -5141,6 +5468,13 @@ export default function Home() {
               validationMessage={wordDetailValidation}
               allDecks={sortedDecks}
               onToggleDeck={toggleWordDetailDeck}
+              wordSuggestions={wordDetailSuggestions}
+              exactDuplicate={wordDetailExactDuplicate}
+              createDuplicateOverride={wordCreateDuplicateOverride}
+              onSelectSuggestion={openExistingWordFromDetail}
+              onOpenExistingWord={openExistingWordFromDetail}
+              onAllowDuplicateCreate={allowWordCreateDespiteDuplicate}
+              formatSuggestionDeckLabel={formatSuggestionDeckLabel}
             />
           ) : activeTab === "add" ? (
           <div className="add-tab-page">
